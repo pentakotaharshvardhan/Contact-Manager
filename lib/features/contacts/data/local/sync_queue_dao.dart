@@ -50,6 +50,12 @@ class SyncQueueDao extends DatabaseAccessor<AppDatabase>
         .go();
   }
 
+  Future<void> updatePayload(int id, String payload) {
+    return (update(syncQueue)..where((t) => t.id.equals(id))).write(
+      SyncQueueCompanion(payload: Value(payload)),
+    );
+  }
+
   Future<void> markRetry(
     int id, {
     required int retryCount,
