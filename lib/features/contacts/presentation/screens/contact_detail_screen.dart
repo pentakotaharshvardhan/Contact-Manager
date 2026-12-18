@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/sync_status.dart';
 import 'package:contacts_manager/features/contacts/presentation/providers/contacts_providers.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/avatar_widget.dart';
 
 class ContactDetailScreen extends ConsumerWidget {
   final String contactId;
@@ -81,23 +82,11 @@ class ContactDetailScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Center(
-                  child: CircleAvatar(
+                  child: AvatarWidget(
+                    avatarUrl: contact.avatarUrl,
+                    firstName: contact.firstName,
+                    lastName: contact.lastName,
                     radius: 50,
-                    backgroundColor: Colors.teal.shade100,
-                    backgroundImage: contact.avatarUrl.isNotEmpty
-                        ? NetworkImage(contact.avatarUrl)
-                        : null,
-                    child: contact.avatarUrl.isEmpty
-                        ? Text(
-                            contact.firstName.isNotEmpty
-                                ? contact.firstName[0].toUpperCase()
-                                : '?',
-                            style: const TextStyle(
-                                fontSize: 40,
-                                color: Colors.teal,
-                                fontWeight: FontWeight.bold),
-                          )
-                        : null,
                   ),
                 ),
                 const SizedBox(height: 16),

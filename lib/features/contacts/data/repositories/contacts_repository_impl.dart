@@ -144,7 +144,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
       lastName: draft.lastName,
       email: draft.email,
       phone: draft.phone,
-      avatarUrl: '',
+      avatarUrl: draft.avatarUrl,
       company: draft.company,
       city: draft.city,
       bloodGroup: draft.bloodGroup,

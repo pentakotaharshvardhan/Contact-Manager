@@ -8,6 +8,7 @@ class ContactDraft extends Equatable {
   final String company;
   final String city;
   final String bloodGroup;
+  final String avatarUrl;
 
   const ContactDraft({
     this.firstName = '',
@@ -17,6 +18,7 @@ class ContactDraft extends Equatable {
     this.company = '',
     this.city = '',
     this.bloodGroup = '',
+    this.avatarUrl = '',
   });
 
   @override
@@ -28,5 +30,6 @@ class ContactDraft extends Equatable {
         company,
         city,
         bloodGroup,
+        avatarUrl,
       ];
 }

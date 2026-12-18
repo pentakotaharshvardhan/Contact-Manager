@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:contacts_manager/config/contact_options.dart';
 import 'package:contacts_manager/core/utils/validators.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact_draft.dart';
 import 'package:contacts_manager/features/contacts/presentation/providers/contacts_providers.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/avatar_widget.dart';
 
 class ContactFormScreen extends ConsumerStatefulWidget {
   final String? contactId;
@@ -18,6 +21,7 @@ class ContactFormScreen extends ConsumerStatefulWidget {
 
 class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
   final _formKey = GlobalKey<FormState>();
+  final ImagePicker _imagePicker = ImagePicker();
 
   late TextEditingController _firstNameController;
   late TextEditingController _lastNameController;
@@ -27,6 +31,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
   late TextEditingController _cityController;
 
   String? _selectedBloodGroup;
+  String _avatarUrl = '';
   bool _isSubmitting = false;
   bool _isInitialized = false;
 
@@ -62,7 +67,84 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
     _cityController.text = contact.city;
     _selectedBloodGroup =
         contact.bloodGroup.isNotEmpty ? contact.bloodGroup : null;
+    _avatarUrl = contact.avatarUrl;
     _isInitialized = true;
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final XFile? pickedFile = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 300,
+        maxHeight: 300,
+        imageQuality: 70,
+      );
+      if (pickedFile == null) return;
+
+      final bytes = await pickedFile.readAsBytes();
+      final ext = pickedFile.path.toLowerCase();
+      final mime = ext.endsWith('.png')
+          ? 'image/png'
+          : ext.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+      final base64Data = 'data:$mime;base64,${base64Encode(bytes)}';
+
+      if (mounted) {
+        setState(() {
+          _avatarUrl = base64Data;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick image: $e')),
+        );
+      }
+    }
+  }
+
+  void _showImageSourceSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library),
+                title: const Text('Choose from Gallery'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _pickImage(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt),
+                title: const Text('Take a Photo'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _pickImage(ImageSource.camera);
+                },
+              ),
+              if (_avatarUrl.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: Colors.red),
+                  title: const Text('Remove Photo',
+                      style: TextStyle(color: Colors.red)),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    setState(() {
+                      _avatarUrl = '';
+                    });
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _save(Contact? existingContact) async {
@@ -81,6 +163,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
           company: _companyController.text.trim(),
           city: _cityController.text.trim(),
           bloodGroup: _selectedBloodGroup ?? '',
+          avatarUrl: _avatarUrl,
         );
         await repo.create(draft);
       } else if (existingContact != null) {
@@ -92,6 +175,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
           company: _companyController.text.trim(),
           city: _cityController.text.trim(),
           bloodGroup: _selectedBloodGroup ?? '',
+          avatarUrl: _avatarUrl,
         );
         await repo.update(updated);
       }
@@ -148,8 +232,49 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: GestureDetector(
+                onTap: _showImageSourceSheet,
+                child: Stack(
+                  children: [
+                    AvatarWidget(
+                      avatarUrl: _avatarUrl,
+                      firstName: _firstNameController.text,
+                      lastName: _lastNameController.text,
+                      radius: 50,
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.teal,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: const Icon(
+                          Icons.camera_alt,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: Text(
+                'Tap to add or change photo',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              ),
+            ),
+            const SizedBox(height: 24),
             TextFormField(
               controller: _firstNameController,
+              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'First Name *',
                 border: OutlineInputBorder(),
@@ -160,6 +285,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _lastNameController,
+              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'Last Name',
                 border: OutlineInputBorder(),
