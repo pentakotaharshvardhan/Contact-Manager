@@ -35,7 +35,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.3.2
-  drift: 2.16.0
+  drift: 2.31.0
   sqlite3_flutter_libs: ^0.6.0+eol
   http: ^1.7.0
   uuid: ^4.7.0
@@ -46,8 +46,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  drift_dev: 2.16.0
-  build_runner: 2.4.8
+  drift_dev: 2.31.0
+  build_runner: 2.8.0
   mocktail: 1.0.3
 
   # The "flutter_lints" package below contains a set of recommended lints to
@@ -98,3 +98,4 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
