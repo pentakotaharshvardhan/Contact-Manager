@@ -9,6 +9,8 @@ import 'package:contacts_manager/features/contacts/domain/entities/contact.dart'
 import 'package:contacts_manager/features/contacts/domain/entities/contact_draft.dart';
 import 'package:contacts_manager/features/contacts/presentation/providers/contacts_providers.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/avatar_widget.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/network_status_icon.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/theme_toggle_icon.dart';
 
 class ContactFormScreen extends ConsumerStatefulWidget {
   final String? contactId;
@@ -211,6 +213,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
         title: Text(isEdit ? 'Edit Contact' : 'New Contact'),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
+        actions: const [NetworkStatusIcon(), ThemeToggleIcon()],
       ),
       body: isEdit
           ? contactAsync!.when(

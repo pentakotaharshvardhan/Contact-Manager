@@ -28,6 +28,7 @@ Tools • Dart 3.10.8 • DevTools 2.51.1
 - Failed sync actions on detail screen: retry sync, retry failed delete, or keep contact.
 - Automatic sync trigger when connectivity is restored, followed by a server refresh that does not overwrite local changes.
 - Responsive handling of long Unicode names and smaller/rotated screens.
+- Light/dark theme toggle beside the Wi-Fi status icon in app bars, with theme-aware search field styling.
 
 ## Tech Stack
 
@@ -87,6 +88,7 @@ lib/
     network/connectivity_service.dart
     network/http_helper.dart
     router/app_router.dart
+    theme/theme_provider.dart
     utils/validators.dart
   features/contacts/
     data/
@@ -114,6 +116,7 @@ lib/
       screens/contact_form_screen.dart
       widgets/avatar_widget.dart
       widgets/network_status_icon.dart
+      widgets/theme_toggle_icon.dart
       widgets/sync_status_banner.dart
       widgets/sync_status_pill.dart
 ```
@@ -300,13 +303,14 @@ flutter test test/data/offline_persistence_test.dart
 - `test/presentation/contacts_list_screen_test.dart`: stream rendering, pending/failed labels, offline pending state without fetch, pagination connection drop and retry, long Unicode names on small rotated screens, cached rows after page error, fresh offline launch, empty state, initial retry, loading timeout, stream error handling.
 - `test/presentation/contact_detail_screen_test.dart`: detail rendering, failed sync and failed delete actions, retry/keep contact behavior, delete confirmation cancel/confirm handling, long Unicode and small-screen layout.
 - `test/presentation/contact_form_screen_test.dart`: validation messages, invalid form does not save, double-tap Save sends one create request, long Unicode input, small rotated screen at large text scale.
+- `test/presentation/theme_toggle_test.dart`: toggle appears right of the Wi-Fi icon and switches light/dark theme and icon.
 - `test/presentation/avatar_widget_test.dart`: initials fallback for names and Unicode-safe avatar initials.
 - `test/core/utils/validators_test.dart`: name, email, and phone validators, including long Unicode names.
-- `test/widget_test.dart`: app smoke test.
+- `test/widget_test.dart`: app smoke test and app-level light/dark theme toggle.
 
-### Current Test Status Note
+### Current Test Status
 
-At the latest full run, `flutter analyze` completed with no issues. The data, queue, sync, persistence, and most widget tests pass. Two unrelated existing test cases fail because they use `+1 (555) 123-4567` (11 digits) while `Validators.validatePhone` requires exactly 10 digits: the phone validator test and the double-tap contact form test.
+`flutter analyze` completes with no issues, and `flutter test` passes all 78 tests.
 
 
 
@@ -317,6 +321,5 @@ At the latest full run, `flutter analyze` completed with no issues. The data, qu
 - Create/edit/delete flows with queue compaction.
 - Retry, failure, connectivity recovery, and manual retry/keep-contact actions.
 - Local modification protection and deletion tombstones across server refresh.
-- Widget and data-layer test coverage for offline, sync, queue, UI, and validation behavior.
+- Widget and data-layer test coverage for offline, sync, queue, UI, validation, and theme behavior.
 - README documentation.
-

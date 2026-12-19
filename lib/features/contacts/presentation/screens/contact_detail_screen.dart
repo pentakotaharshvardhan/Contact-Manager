@@ -7,6 +7,7 @@ import 'package:contacts_manager/features/contacts/presentation/providers/contac
 import 'package:contacts_manager/features/contacts/presentation/widgets/avatar_widget.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/network_status_icon.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/sync_status_pill.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/theme_toggle_icon.dart';
 
 class ContactDetailScreen extends ConsumerWidget {
   final String contactId;
@@ -24,7 +25,7 @@ class ContactDetailScreen extends ConsumerWidget {
         title: const Text('Contact Details'),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
-        actions: const [NetworkStatusIcon()],
+        actions: const [NetworkStatusIcon(), ThemeToggleIcon()],
       ),
       body: contactAsync.when(
         data: (contact) {

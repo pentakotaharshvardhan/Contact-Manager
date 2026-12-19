@@ -10,6 +10,7 @@ import 'package:contacts_manager/features/contacts/presentation/widgets/avatar_w
 import 'package:contacts_manager/features/contacts/presentation/widgets/network_status_icon.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/sync_status_banner.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/sync_status_pill.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/theme_toggle_icon.dart';
 
 class ContactsListScreen extends ConsumerStatefulWidget {
   const ContactsListScreen({super.key});
@@ -272,6 +273,7 @@ class _ContactsListScreenState extends ConsumerState<ContactsListScreen> {
     const primaryColor = Colors.teal;
     final contactsAsync = ref.watch(contactsStreamProvider);
     final isOnline = ref.watch(connectivityStreamProvider).value;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     ref.listen<AsyncValue<List<Contact>>>(contactsStreamProvider, (_, next) {
       next.when(
@@ -308,7 +310,7 @@ class _ContactsListScreenState extends ConsumerState<ContactsListScreen> {
         ),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
-        actions: const [NetworkStatusIcon()],
+        actions: const [NetworkStatusIcon(), ThemeToggleIcon()],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(60),
           child: Padding(
@@ -329,7 +331,9 @@ class _ContactsListScreenState extends ConsumerState<ContactsListScreen> {
                       )
                     : null,
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: isDark
+                    ? Theme.of(context).colorScheme.surfaceContainerHighest
+                    : Colors.white,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(30),
                   borderSide: BorderSide.none,
