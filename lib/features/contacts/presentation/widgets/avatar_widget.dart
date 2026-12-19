@@ -77,13 +77,16 @@ class _AvatarWidgetState extends ConsumerState<AvatarWidget> {
     return _avatarColors[hash.abs() % _avatarColors.length];
   }
 
+  String _initialFor(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return '';
+    return String.fromCharCodes(trimmed.runes.take(1)).toUpperCase();
+  }
+
   String _getInitials() {
-    final f = widget.firstName.trim();
-    final l = widget.lastName.trim();
-    final buffer = StringBuffer();
-    if (f.isNotEmpty) buffer.write(f[0].toUpperCase());
-    if (l.isNotEmpty) buffer.write(l[0].toUpperCase());
-    final result = buffer.toString();
+    final result =
+        '${_initialFor(widget.firstName)}'
+        '${_initialFor(widget.lastName)}';
     return result.isEmpty ? '?' : result;
   }
 
@@ -92,10 +95,7 @@ class _AvatarWidgetState extends ConsumerState<AvatarWidget> {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: _pickColor(),
-        shape: BoxShape.circle,
-      ),
+      decoration: BoxDecoration(color: _pickColor(), shape: BoxShape.circle),
       alignment: Alignment.center,
       child: Text(
         _getInitials(),
@@ -133,7 +133,8 @@ class _AvatarWidgetState extends ConsumerState<AvatarWidget> {
           width: size,
           height: size,
           fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => _buildInitialsFallback(),
+          errorBuilder: (context, error, stackTrace) =>
+              _buildInitialsFallback(),
         ),
       );
     }
@@ -156,7 +157,8 @@ class _AvatarWidgetState extends ConsumerState<AvatarWidget> {
             if (loadingProgress == null) return child;
             return _buildInitialsFallback();
           },
-          errorBuilder: (context, error, stackTrace) => _buildInitialsFallback(),
+          errorBuilder: (context, error, stackTrace) =>
+              _buildInitialsFallback(),
         ),
       );
     }

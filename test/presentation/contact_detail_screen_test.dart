@@ -29,6 +29,7 @@ Future<void> pumpDetail(
   required Contact contact,
   required bool failedDelete,
   required ContactsRepository repository,
+  double textScale = 1,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -45,6 +46,12 @@ Future<void> pumpDetail(
         ),
       ],
       child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: ContactDetailScreen(contactId: contact.id),
       ),
     ),
@@ -54,30 +61,31 @@ Future<void> pumpDetail(
 }
 
 void main() {
-  testWidgets('failed delete shows Delete failed, Retry delete and Keep contact', (
-    tester,
-  ) async {
-    final repository = MockContactsRepository();
-    when(() => repository.keepContact('r_7')).thenAnswer((_) async {});
-    when(() => repository.retryFailed()).thenAnswer((_) async {});
+  testWidgets(
+    'failed delete shows Delete failed, Retry delete and Keep contact',
+    (tester) async {
+      final repository = MockContactsRepository();
+      when(() => repository.keepContact('r_7')).thenAnswer((_) async {});
+      when(() => repository.retryFailed()).thenAnswer((_) async {});
 
-    await pumpDetail(
-      tester,
-      contact: buildFailedContact(),
-      failedDelete: true,
-      repository: repository,
-    );
+      await pumpDetail(
+        tester,
+        contact: buildFailedContact(),
+        failedDelete: true,
+        repository: repository,
+      );
 
-    expect(find.text('Delete failed'), findsOneWidget);
-    expect(find.text('Retry delete'), findsOneWidget);
-    expect(find.text('Keep contact'), findsOneWidget);
-    expect(find.text('Failed'), findsOneWidget);
+      expect(find.text('Delete failed'), findsOneWidget);
+      expect(find.text('Retry delete'), findsOneWidget);
+      expect(find.text('Keep contact'), findsOneWidget);
+      expect(find.text('Failed'), findsOneWidget);
 
-    await tester.tap(find.text('Keep contact'));
-    await tester.pump();
+      await tester.tap(find.text('Keep contact'));
+      await tester.pump();
 
-    verify(() => repository.keepContact('r_7')).called(1);
-  });
+      verify(() => repository.keepContact('r_7')).called(1);
+    },
+  );
 
   testWidgets('Retry delete resets failed items through retryFailed', (
     tester,
@@ -97,6 +105,45 @@ void main() {
 
     verify(() => repository.retryFailed()).called(1);
   });
+
+  testWidgets(
+    'long Unicode names and failed-delete actions fit small rotated screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repository = MockContactsRepository();
+      final longName = '${'😀' * 50}${'张' * 150}';
+      final contact = buildFailedContact().copyWith(
+        firstName: longName,
+        lastName: '',
+        bloodGroup: 'AB+',
+      );
+
+      await pumpDetail(
+        tester,
+        contact: contact,
+        failedDelete: true,
+        repository: repository,
+        textScale: 2.0,
+      );
+
+      expect(find.text(longName), findsOneWidget);
+      expect(find.text('Delete failed'), findsOneWidget);
+      expect(find.text('Retry delete'), findsOneWidget);
+      expect(find.text('Keep contact'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(568, 320);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Delete failed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('non-delete failure shows sync failure without Keep contact', (
     tester,

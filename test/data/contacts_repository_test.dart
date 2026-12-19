@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:contacts_manager/core/error/failures.dart';
 import 'package:contacts_manager/core/network/connectivity_service.dart';
 import 'package:contacts_manager/features/contacts/data/local/app_database.dart';
 import 'package:contacts_manager/features/contacts/data/local/tables.dart';
@@ -107,6 +108,72 @@ void main() {
     },
   );
 
+  test(
+    'failed next page keeps stored rows and retries with the same skip',
+    () async {
+      when(
+        () => connectivityService.hasConnection,
+      ).thenAnswer((_) async => true);
+      when(() => remoteDataSource.getContacts(limit: 20, skip: 0)).thenAnswer(
+        (_) async => const ContactsPage(
+          users: [
+            UserDto(
+              id: 1,
+              firstName: 'Ada',
+              lastName: 'Lovelace',
+              email: 'ada@example.com',
+              phone: '1234567890',
+              avatarUrl: '',
+              company: 'Analytical Engines',
+              city: 'London',
+              bloodGroup: '',
+            ),
+          ],
+          total: 40,
+        ),
+      );
+      var nextPageAttempts = 0;
+      when(() => remoteDataSource.getContacts(limit: 20, skip: 1)).thenAnswer((
+        _,
+      ) async {
+        nextPageAttempts++;
+        if (nextPageAttempts == 1) throw const NetworkFailure();
+        return const ContactsPage(
+          users: [
+            UserDto(
+              id: 2,
+              firstName: 'Grace',
+              lastName: 'Hopper',
+              email: 'grace@example.com',
+              phone: '1234567890',
+              avatarUrl: '',
+              company: 'Navy',
+              city: 'Arlington',
+              bloodGroup: '',
+            ),
+          ],
+          total: 40,
+        );
+      });
+
+      expect(await repository.fetchNextPage(), isTrue);
+      expect(await db.contactsDao.countServerRows(), 1);
+
+      await expectLater(
+        repository.fetchNextPage(),
+        throwsA(isA<NetworkFailure>()),
+      );
+
+      expect(await db.contactsDao.countServerRows(), 1);
+      expect(await db.contactsDao.watchAll('').first, hasLength(1));
+
+      expect(await repository.fetchNextPage(), isTrue);
+      expect(await db.contactsDao.countServerRows(), 2);
+      expect(await db.contactsDao.watchAll('').first, hasLength(2));
+      verify(() => remoteDataSource.getContacts(limit: 20, skip: 1)).called(2);
+    },
+  );
+
   test('searchRemote does nothing when offline', () async {
     when(
       () => connectivityService.hasConnection,
@@ -119,9 +186,7 @@ void main() {
   });
 
   test('searchRemote upserts matching users when online', () async {
-    when(
-      () => connectivityService.hasConnection,
-    ).thenAnswer((_) async => true);
+    when(() => connectivityService.hasConnection).thenAnswer((_) async => true);
     when(() => remoteDataSource.searchContacts('ada')).thenAnswer(
       (_) async => const [
         UserDto(
@@ -147,9 +212,7 @@ void main() {
   });
 
   test('searchRemote ignores an empty query', () async {
-    when(
-      () => connectivityService.hasConnection,
-    ).thenAnswer((_) async => true);
+    when(() => connectivityService.hasConnection).thenAnswer((_) async => true);
 
     await repository.searchRemote('   ');
 
@@ -216,9 +279,7 @@ void main() {
     );
     await db.contactsDao.insertLocal(row);
 
-    await repository.update(
-      row.toEntity().copyWith(firstName: 'Admiral'),
-    );
+    await repository.update(row.toEntity().copyWith(firstName: 'Admiral'));
     await repository.delete(row.id);
 
     final queue = await db.syncQueueDao.forContact(row.id);
@@ -230,39 +291,70 @@ void main() {
     expect(stored!.isDeleted, isTrue);
   });
 
-  test('keepContact removes failed delete and restores synced status', () async {
-    final row = ContactRow(
-      id: 'r_7',
-      remoteId: 7,
-      firstName: 'Grace',
-      lastName: 'Hopper',
-      email: 'grace@example.com',
-      phone: '5559876543',
-      avatarUrl: '',
-      company: 'Navy',
-      city: 'Arlington',
-      bloodGroup: '',
-      syncStatus: SyncStatus.failed,
-      isDeleted: false,
-      updatedAt: DateTime(2024, 1, 1),
-    );
-    await db.contactsDao.insertLocal(row);
-    await db.syncQueueDao.enqueue(
-      SyncQueueCompanion.insert(
-        contactId: 'r_7',
-        operation: SyncOperation.delete,
-        payload: jsonEncode({'id': 7}),
-        retryCount: const Value(5),
-        nextRetryAt: DateTime(2024, 1, 1),
-        status: QueueStatus.failed,
+  test('create, edit and delete offline leaves the queue empty', () async {
+    when(
+      () => connectivityService.hasConnection,
+    ).thenAnswer((_) async => false);
+
+    await repository.create(
+      const ContactDraft(
+        firstName: 'Alice',
+        lastName: 'Smith',
+        email: 'alice@example.com',
+        phone: '1234567890',
       ),
     );
+    final created = (await db.contactsDao.watchAll('').first).single;
 
-    await repository.keepContact('r_7');
+    await repository.update(
+      created.toEntity().copyWith(firstName: 'Alicia', city: 'Paris'),
+    );
+    await repository.delete(created.id);
 
-    expect(await db.syncQueueDao.forContact('r_7'), isEmpty);
-    final stored = await db.contactsDao.getById('r_7');
-    expect(stored!.isDeleted, isFalse);
-    expect(stored.syncStatus, SyncStatus.synced);
+    expect(await db.contactsDao.getById(created.id), equals(null));
+    expect(await db.syncQueueDao.forContact(created.id), isEmpty);
+    expect(await db.syncQueueDao.nextPendingRetryAt(), equals(null));
+    verifyNever(() => remoteDataSource.createContact(any()));
+    verifyNever(() => remoteDataSource.updateContact(any(), any()));
+    verifyNever(() => remoteDataSource.deleteContact(any()));
   });
+
+  test(
+    'keepContact removes failed delete and restores synced status',
+    () async {
+      final row = ContactRow(
+        id: 'r_7',
+        remoteId: 7,
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        email: 'grace@example.com',
+        phone: '5559876543',
+        avatarUrl: '',
+        company: 'Navy',
+        city: 'Arlington',
+        bloodGroup: '',
+        syncStatus: SyncStatus.failed,
+        isDeleted: false,
+        updatedAt: DateTime(2024, 1, 1),
+      );
+      await db.contactsDao.insertLocal(row);
+      await db.syncQueueDao.enqueue(
+        SyncQueueCompanion.insert(
+          contactId: 'r_7',
+          operation: SyncOperation.delete,
+          payload: jsonEncode({'id': 7}),
+          retryCount: const Value(5),
+          nextRetryAt: DateTime(2024, 1, 1),
+          status: QueueStatus.failed,
+        ),
+      );
+
+      await repository.keepContact('r_7');
+
+      expect(await db.syncQueueDao.forContact('r_7'), isEmpty);
+      final stored = await db.contactsDao.getById('r_7');
+      expect(stored!.isDeleted, isFalse);
+      expect(stored.syncStatus, SyncStatus.synced);
+    },
+  );
 }

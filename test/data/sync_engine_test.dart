@@ -161,16 +161,20 @@ void main() {
       await enqueueItem(
         contactId: contactId,
         operation: SyncOperation.update,
-        payload: jsonEncode(
-          {'firstName': 'Johnny', 'phone': '123456', 'city': 'NYC'},
-        ),
+        payload: jsonEncode({
+          'firstName': 'Johnny',
+          'phone': '123456',
+          'city': 'NYC',
+        }),
       );
       await enqueueItem(
         contactId: contactId,
         operation: SyncOperation.update,
-        payload: jsonEncode(
-          {'firstName': 'Johnny', 'phone': '999999', 'city': 'NYC'},
-        ),
+        payload: jsonEncode({
+          'firstName': 'Johnny',
+          'phone': '999999',
+          'city': 'NYC',
+        }),
       );
       await enqueueItem(
         contactId: contactId,
@@ -182,9 +186,9 @@ void main() {
         }),
       );
 
-      when(() => remoteDataSource.updateContact(10, any())).thenAnswer(
-        (_) async => buildUser(firstName: 'Johnny'),
-      );
+      when(
+        () => remoteDataSource.updateContact(10, any()),
+      ).thenAnswer((_) async => buildUser(firstName: 'Johnny'));
 
       await syncEngine.triggerSync();
 
@@ -253,60 +257,74 @@ void main() {
     }
   });
 
-  test('scheduled retry timers convert pending to failed after five attempts', () async {
-    final factory = FakeTimerFactory();
-    final engine = SyncEngine(
-      contactsDao: db.contactsDao,
-      syncQueueDao: db.syncQueueDao,
-      remoteDataSource: remoteDataSource,
-      connectivityService: connectivityService,
-      now: () => currentTime,
-      timerFactory: factory.create,
-    );
-    addTearDown(engine.dispose);
+  test(
+    'scheduled retry timers convert pending to failed after five attempts',
+    () async {
+      final factory = FakeTimerFactory();
+      final engine = SyncEngine(
+        contactsDao: db.contactsDao,
+        syncQueueDao: db.syncQueueDao,
+        remoteDataSource: remoteDataSource,
+        connectivityService: connectivityService,
+        now: () => currentTime,
+        timerFactory: factory.create,
+      );
+      addTearDown(engine.dispose);
 
-    await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 10));
-    await enqueueItem(contactId: 'c_1', operation: SyncOperation.update);
-    when(
-      () => remoteDataSource.updateContact(any(), any()),
-    ).thenThrow(const ServerFailure(500));
+      await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 10));
+      await enqueueItem(contactId: 'c_1', operation: SyncOperation.update);
+      when(
+        () => remoteDataSource.updateContact(any(), any()),
+      ).thenThrow(const ServerFailure(500));
 
-    await engine.triggerSync();
-    expect(factory.timers, hasLength(1));
-    expect(factory.timers.first.duration, const Duration(seconds: 2));
+      await engine.triggerSync();
+      expect(factory.timers, hasLength(1));
+      expect(factory.timers.first.duration, const Duration(seconds: 2));
+      var item = (await db.syncQueueDao.forContact('c_1')).single;
+      expect(item.status, QueueStatus.pending);
+      expect(item.retryCount, 1);
+      expect(
+        (await db.contactsDao.getById('c_1'))!.syncStatus,
+        SyncStatus.pending,
+      );
 
-    for (var i = 0; i < 4; i++) {
-      final timer = factory.timers[i];
-      currentTime = currentTime.add(timer.duration);
-      timer.fire();
-      if (i < 3) {
-        await _waitFor(() async => factory.timers.length > i + 1);
-      } else {
-        await _waitFor(
-          () async =>
-              (await db.syncQueueDao.forContact('c_1')).single.status ==
-              QueueStatus.failed,
-        );
+      for (var i = 0; i < 4; i++) {
+        final timer = factory.timers[i];
+        currentTime = currentTime.add(timer.duration);
+        timer.fire();
+        if (i < 3) {
+          await _waitFor(() async => factory.timers.length > i + 1);
+          item = (await db.syncQueueDao.forContact('c_1')).single;
+          expect(item.status, QueueStatus.pending);
+          expect(item.retryCount, i + 2);
+          expect(
+            (await db.contactsDao.getById('c_1'))!.syncStatus,
+            SyncStatus.pending,
+          );
+        } else {
+          await _waitFor(
+            () async =>
+                (await db.syncQueueDao.forContact('c_1')).single.status ==
+                QueueStatus.failed,
+          );
+        }
       }
-    }
 
-    expect(
-      factory.timers.map((timer) => timer.duration).toList(),
-      const [
+      expect(factory.timers.map((timer) => timer.duration).toList(), const [
         Duration(seconds: 2),
         Duration(seconds: 4),
         Duration(seconds: 8),
         Duration(seconds: 16),
-      ],
-    );
-    expect(factory.timers, hasLength(4));
-    final item = (await db.syncQueueDao.forContact('c_1')).single;
-    expect(item.status, QueueStatus.failed);
-    expect(item.retryCount, 5);
-    final row = await db.contactsDao.getById('c_1');
-    expect(row!.syncStatus, SyncStatus.failed);
-    verify(() => remoteDataSource.updateContact(10, any())).called(5);
-  });
+      ]);
+      expect(factory.timers, hasLength(4));
+      item = (await db.syncQueueDao.forContact('c_1')).single;
+      expect(item.status, QueueStatus.failed);
+      expect(item.retryCount, 5);
+      final row = await db.contactsDao.getById('c_1');
+      expect(row!.syncStatus, SyncStatus.failed);
+      verify(() => remoteDataSource.updateContact(10, any())).called(5);
+    },
+  );
 
   test('the fifth failure marks the item and contact as failed', () async {
     await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 10));
@@ -339,8 +357,11 @@ void main() {
 
     verifyNever(() => remoteDataSource.updateContact(any(), any()));
     final item = (await db.syncQueueDao.forContact('c_1')).single;
+    expect(item.status, QueueStatus.pending);
     expect(item.retryCount, 0);
     expect(item.nextRetryAt, currentTime);
+    final row = await db.contactsDao.getById('c_1');
+    expect(row!.syncStatus, SyncStatus.pending);
   });
 
   test('network error stops the loop without spending retries', () async {
@@ -360,6 +381,40 @@ void main() {
     expect(item.retryCount, 0);
     expect(item.status, QueueStatus.pending);
     expect(item.nextRetryAt, currentTime);
+  });
+
+  test('connection drop mid-sync leaves remaining items pending', () async {
+    await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 11));
+    await db.contactsDao.insertLocal(buildContactRow('c_2', remoteId: 12));
+    await enqueueItem(contactId: 'c_1', operation: SyncOperation.update);
+    await enqueueItem(contactId: 'c_2', operation: SyncOperation.update);
+
+    var connectionChecks = 0;
+    when(() => connectivityService.hasConnection).thenAnswer((_) async {
+      connectionChecks++;
+      return connectionChecks <= 2;
+    });
+    when(
+      () => remoteDataSource.updateContact(11, any()),
+    ).thenAnswer((_) async => buildUser(id: 11));
+
+    await syncEngine.triggerSync();
+
+    verify(() => remoteDataSource.updateContact(11, any())).called(1);
+    verifyNever(() => remoteDataSource.updateContact(12, any()));
+    expect(await db.syncQueueDao.forContact('c_1'), isEmpty);
+    expect(
+      (await db.contactsDao.getById('c_1'))!.syncStatus,
+      SyncStatus.synced,
+    );
+    final pending = (await db.syncQueueDao.forContact('c_2')).single;
+    expect(pending.status, QueueStatus.pending);
+    expect(pending.retryCount, 0);
+    expect(pending.nextRetryAt, currentTime);
+    expect(
+      (await db.contactsDao.getById('c_2'))!.syncStatus,
+      SyncStatus.pending,
+    );
   });
 
   test('failed delete makes the contact reappear with failed status', () async {

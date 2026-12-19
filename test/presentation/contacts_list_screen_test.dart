@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:contacts_manager/core/error/failures.dart';
 import 'package:contacts_manager/core/network/connectivity_service.dart';
 import 'package:contacts_manager/features/contacts/data/sync/sync_engine.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact.dart';
@@ -24,6 +25,10 @@ Future<void> _pumpContactsScreen(
   required MockConnectivityService connectivityService,
   required MockSyncEngine syncEngine,
   required Stream<List<Contact>> contactsStream,
+  Stream<bool>? connectivityStream,
+  int pendingQueueCount = 0,
+  int failedQueueCount = 0,
+  double textScale = 1,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -33,12 +38,24 @@ Future<void> _pumpContactsScreen(
         syncEngineProvider.overrideWith((ref) => syncEngine),
         contactsStreamProvider.overrideWith((ref) => contactsStream),
         connectivityStreamProvider.overrideWith(
-          (ref) => const Stream<bool>.empty(),
+          (ref) => connectivityStream ?? const Stream<bool>.empty(),
         ),
-        pendingQueueCountProvider.overrideWith((ref) => Stream.value(0)),
-        failedQueueCountProvider.overrideWith((ref) => Stream.value(0)),
+        pendingQueueCountProvider.overrideWith(
+          (ref) => Stream.value(pendingQueueCount),
+        ),
+        failedQueueCountProvider.overrideWith(
+          (ref) => Stream.value(failedQueueCount),
+        ),
       ],
-      child: const MaterialApp(home: ContactsListScreen()),
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const ContactsListScreen(),
+      ),
     ),
   );
   await tester.pump();
@@ -109,6 +126,145 @@ void main() {
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Failed'), findsOneWidget);
   });
+
+  testWidgets('keeps offline contacts pending without showing failed status', (
+    tester,
+  ) async {
+    final repository = MockContactsRepository();
+    final connectivityService = MockConnectivityService();
+    final syncEngine = MockSyncEngine();
+
+    when(
+      () => connectivityService.hasConnection,
+    ).thenAnswer((_) async => false);
+    when(() => syncEngine.triggerSync()).thenAnswer((_) async {});
+
+    final pendingContact = _buildContact().copyWith(
+      id: 'c_offline',
+      syncStatus: SyncStatus.pending,
+    );
+    await _pumpContactsScreen(
+      tester,
+      repository: repository,
+      connectivityService: connectivityService,
+      syncEngine: syncEngine,
+      contactsStream: Stream.value([pendingContact]),
+      connectivityStream: Stream.value(false),
+      pendingQueueCount: 1,
+    );
+
+    expect(find.text('Mina Patel'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Failed'), findsNothing);
+    expect(find.text('1 change waiting to sync'), findsOneWidget);
+    expect(find.text('1 change failed to sync'), findsNothing);
+    expect(
+      find.text('Offline - saved changes stay on this device'),
+      findsOneWidget,
+    );
+    verifyNever(() => repository.fetchNextPage());
+  });
+
+  testWidgets('connection drop mid-pagination keeps rows and retries cleanly', (
+    tester,
+  ) async {
+    final repository = MockContactsRepository();
+    final connectivityService = MockConnectivityService();
+    final syncEngine = MockSyncEngine();
+
+    when(() => connectivityService.hasConnection).thenAnswer((_) async => true);
+    when(() => syncEngine.triggerSync()).thenAnswer((_) async {});
+    var calls = 0;
+    var allowSuccess = false;
+    when(() => repository.fetchNextPage()).thenAnswer((_) async {
+      calls++;
+      if (calls == 1) return true;
+      if (!allowSuccess) throw const NetworkFailure();
+      return false;
+    });
+
+    final contacts = List.generate(
+      10,
+      (index) => _buildContact().copyWith(
+        id: 'remote_$index',
+        firstName: 'Contact $index',
+      ),
+    );
+    await _pumpContactsScreen(
+      tester,
+      repository: repository,
+      connectivityService: connectivityService,
+      syncEngine: syncEngine,
+      contactsStream: Stream.value(contacts),
+    );
+    expect(find.textContaining('Contact 0'), findsOneWidget);
+
+    await tester.fling(find.byType(ListView), const Offset(0, -800), 1000);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Contact '), findsWidgets);
+    expect(find.text('Could not load more contacts. Retry'), findsOneWidget);
+
+    allowSuccess = true;
+    await tester.tap(find.text('Could not load more contacts. Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Contact '), findsWidgets);
+    expect(find.text('Could not load more contacts. Retry'), findsNothing);
+    expect(calls, greaterThanOrEqualTo(3));
+  });
+
+  testWidgets(
+    'long Unicode names do not overflow on small screens, rotation or large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repository = MockContactsRepository();
+      final connectivityService = MockConnectivityService();
+      final syncEngine = MockSyncEngine();
+
+      when(
+        () => connectivityService.hasConnection,
+      ).thenAnswer((_) async => true);
+      when(() => repository.fetchNextPage()).thenAnswer((_) async => false);
+      when(() => syncEngine.triggerSync()).thenAnswer((_) async {});
+
+      final longName = '${'😀' * 50}${'张' * 150}';
+      final contact = _buildContact().copyWith(
+        id: 'c_unicode',
+        firstName: longName,
+        lastName: '',
+        bloodGroup: 'AB+',
+        syncStatus: SyncStatus.pending,
+      );
+
+      await _pumpContactsScreen(
+        tester,
+        repository: repository,
+        connectivityService: connectivityService,
+        syncEngine: syncEngine,
+        contactsStream: Stream.value([contact]),
+        textScale: 2.0,
+      );
+
+      expect(find.text('Pending'), findsOneWidget);
+      final title = tester.widget<Text>(find.text(longName));
+      expect(title.maxLines, 1);
+      expect(title.overflow, TextOverflow.ellipsis);
+      expect(find.text('AB+'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(568, 320);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Pending'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('keeps cached contacts visible after a page load fails', (
     tester,

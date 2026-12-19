@@ -9,8 +9,9 @@ void main() {
   const onePixelPngBase64 =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-  testWidgets('displays capital initials from first and last name when empty',
-      (tester) async {
+  testWidgets('displays capital initials from first and last name when empty', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -31,8 +32,35 @@ void main() {
     expect(find.text('JD'), findsOneWidget);
   });
 
-  testWidgets('renders MemoryImage when avatarUrl is a Base64 data URI',
-      (tester) async {
+  testWidgets(
+    'uses the first Unicode character for emoji and non-Latin names',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            connectivityStreamProvider.overrideWith(
+              (ref) => Stream.value(true),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: AvatarWidget(
+                avatarUrl: '',
+                firstName: '😀张',
+                lastName: '李',
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('😀李'), findsOneWidget);
+    },
+  );
+
+  testWidgets('renders MemoryImage when avatarUrl is a Base64 data URI', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -55,37 +83,38 @@ void main() {
   });
 
   testWidgets(
-      'shows initials when offline for HTTP URL and switches to Image.network when online',
-      (tester) async {
-    final controller = StreamController<bool>();
-    addTearDown(controller.close);
+    'shows initials when offline for HTTP URL and switches to Image.network when online',
+    (tester) async {
+      final controller = StreamController<bool>();
+      addTearDown(controller.close);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          connectivityStreamProvider.overrideWith((ref) => controller.stream),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: AvatarWidget(
-              avatarUrl: 'https://dummyjson.com/icon/emilys/128',
-              firstName: 'Emily',
-              lastName: 'Johnson',
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            connectivityStreamProvider.overrideWith((ref) => controller.stream),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: AvatarWidget(
+                avatarUrl: 'https://dummyjson.com/icon/emilys/128',
+                firstName: 'Emily',
+                lastName: 'Johnson',
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    controller.add(false);
-    await tester.pump(Duration.zero);
-    await tester.pump();
-    expect(find.text('EJ'), findsOneWidget);
-    expect(find.byType(Image), findsNothing);
+      controller.add(false);
+      await tester.pump(Duration.zero);
+      await tester.pump();
+      expect(find.text('EJ'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
 
-    controller.add(true);
-    await tester.pump(Duration.zero);
-    await tester.pump();
-    expect(find.byType(Image), findsOneWidget);
-  });
+      controller.add(true);
+      await tester.pump(Duration.zero);
+      await tester.pump();
+      expect(find.byType(Image), findsOneWidget);
+    },
+  );
 }
