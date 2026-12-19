@@ -41,6 +41,29 @@ class SyncQueueDao extends DatabaseAccessor<AppDatabase>
     return null;
   }
 
+  Future<DateTime?> nextPendingRetryAt() async {
+    final items = await (select(syncQueue)
+          ..where((t) => t.status.equalsValue(QueueStatus.pending))
+          ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+        .get();
+
+    DateTime? earliest;
+    for (final item in items) {
+      final blocked = await (select(syncQueue)
+            ..where((t) =>
+                t.contactId.equals(item.contactId) &
+                t.status.equalsValue(QueueStatus.failed) &
+                t.id.isSmallerThanValue(item.id))
+            ..limit(1))
+          .getSingleOrNull();
+      if (blocked != null) continue;
+      if (earliest == null || item.nextRetryAt.isBefore(earliest)) {
+        earliest = item.nextRetryAt;
+      }
+    }
+    return earliest;
+  }
+
   Future<void> remove(int id) {
     return (delete(syncQueue)..where((t) => t.id.equals(id))).go();
   }

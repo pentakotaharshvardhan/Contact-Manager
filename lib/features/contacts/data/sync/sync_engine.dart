@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:contacts_manager/config/app_config.dart';
@@ -15,31 +16,45 @@ class SyncEngine {
   final SyncQueueDao _syncQueueDao;
   final ContactsRemoteDataSource _remoteDataSource;
   final ConnectivityService _connectivityService;
+  final DateTime Function() _now;
 
   bool _isSyncing = false;
+  bool _disposed = false;
+  Timer? _retryTimer;
 
   SyncEngine({
     required ContactsDao contactsDao,
     required SyncQueueDao syncQueueDao,
     required ContactsRemoteDataSource remoteDataSource,
     required ConnectivityService connectivityService,
+    DateTime Function()? now,
   })  : _contactsDao = contactsDao,
         _syncQueueDao = syncQueueDao,
         _remoteDataSource = remoteDataSource,
-        _connectivityService = connectivityService;
+        _connectivityService = connectivityService,
+        _now = now ?? DateTime.now;
+
+  void dispose() {
+    _disposed = true;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
 
   Future<void> triggerSync() async {
-    if (_isSyncing) return;
-    if (!await _connectivityService.hasConnection) return;
-
+    if (_isSyncing || _disposed) return;
     _isSyncing = true;
     try {
-      while (true) {
+      if (!await _connectivityService.hasConnection) return;
+
+      while (!_disposed) {
         if (!await _connectivityService.hasConnection) break;
 
-        final now = DateTime.now();
+        final now = _now();
         final dueItem = await _syncQueueDao.nextDue(now);
-        if (dueItem == null) break;
+        if (dueItem == null) {
+          await _scheduleNextRetry();
+          break;
+        }
 
         await _compactQueueForContact(dueItem.contactId);
 
@@ -48,11 +63,29 @@ class SyncEngine {
           continue;
         }
 
-        await _processItem(itemToProcess);
+        final shouldContinue = await _processItem(itemToProcess);
+        if (!shouldContinue) break;
       }
     } finally {
       _isSyncing = false;
     }
+  }
+
+  Future<void> _scheduleNextRetry() async {
+    if (_disposed) return;
+    final nextRetryAt = await _syncQueueDao.nextPendingRetryAt();
+    if (_disposed) return;
+
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    if (nextRetryAt == null) return;
+
+    var delay = nextRetryAt.difference(_now());
+    if (delay.isNegative) delay = Duration.zero;
+    _retryTimer = Timer(delay, () {
+      _retryTimer = null;
+      triggerSync();
+    });
   }
 
   Future<void> _compactQueueForContact(String contactId) async {
@@ -101,12 +134,12 @@ class SyncEngine {
     }
   }
 
-  Future<void> _processItem(SyncQueueRow item) async {
+  Future<bool> _processItem(SyncQueueRow item) async {
     try {
       final contact = await _contactsDao.getById(item.contactId);
       if (contact == null) {
         await _syncQueueDao.remove(item.id);
-        return;
+        return true;
       }
 
       final Map<String, dynamic> payloadMap = jsonDecode(item.payload);
@@ -114,61 +147,75 @@ class SyncEngine {
       switch (item.operation) {
         case SyncOperation.create:
           final createdUser = await _remoteDataSource.createContact(payloadMap);
-          await _contactsDao.updateRow(contact.copyWith(
-            remoteId: Value(createdUser.id),
-            syncStatus: SyncStatus.synced,
-          ));
-          await _syncQueueDao.remove(item.id);
+          await _contactsDao.transaction(() async {
+            await _contactsDao.updateRow(contact.copyWith(
+              remoteId: Value(createdUser.id),
+              syncStatus: SyncStatus.synced,
+            ));
+            await _syncQueueDao.remove(item.id);
+          });
           break;
 
         case SyncOperation.update:
           if (contact.remoteId == null) {
-            return;
+            throw const UnknownFailure('Contact has no remote id');
           }
           await _remoteDataSource.updateContact(contact.remoteId!, payloadMap);
-          await _contactsDao.updateRow(
-              contact.copyWith(syncStatus: SyncStatus.synced));
-          await _syncQueueDao.remove(item.id);
+          await _contactsDao.transaction(() async {
+            await _contactsDao.updateRow(
+              contact.copyWith(syncStatus: SyncStatus.synced),
+            );
+            await _syncQueueDao.remove(item.id);
+          });
           break;
 
         case SyncOperation.delete:
           if (contact.remoteId != null) {
             try {
               await _remoteDataSource.deleteContact(contact.remoteId!);
-            } catch (e) {
-              if (e is ServerFailure && e.statusCode == 404) {
-                // Treat 404 as success on delete
-              } else {
-                rethrow;
-              }
+            } on ServerFailure catch (failure) {
+              if (failure.statusCode != 404) rethrow;
             }
           }
-          await _contactsDao.hardDelete(item.contactId);
-          await _syncQueueDao.remove(item.id);
+          await _contactsDao.transaction(() async {
+            await _contactsDao.hardDelete(item.contactId);
+            await _syncQueueDao.remove(item.id);
+          });
           break;
       }
+      return true;
+    } on NetworkFailure {
+      return false;
+    } on TimeoutFailure {
+      return false;
     } catch (e) {
       await _handleFailure(item, e.toString());
+      return true;
     }
   }
 
   Future<void> _handleFailure(SyncQueueRow item, String error) async {
     const maxRetries = AppConfig.maxRetryAttempts;
-    if (item.retryCount + 1 >= maxRetries) {
-      await _syncQueueDao.markFailed(
-        item.id,
-        retryCount: item.retryCount + 1,
-        lastError: error,
-      );
-      final contact = await _contactsDao.getById(item.contactId);
-      if (contact != null) {
-        await _contactsDao.updateRow(
-            contact.copyWith(syncStatus: SyncStatus.failed));
-      }
+    final attempt = item.retryCount + 1;
+    if (attempt >= maxRetries) {
+      await _contactsDao.transaction(() async {
+        await _syncQueueDao.markFailed(
+          item.id,
+          retryCount: attempt,
+          lastError: error,
+        );
+        final contact = await _contactsDao.getById(item.contactId);
+        if (contact != null) {
+          var updated = contact.copyWith(syncStatus: SyncStatus.failed);
+          if (item.operation == SyncOperation.delete) {
+            updated = updated.copyWith(isDeleted: false);
+          }
+          await _contactsDao.updateRow(updated);
+        }
+      });
     } else {
-      final attempt = item.retryCount + 1;
       final delaySeconds = 2 * (1 << (attempt - 1));
-      final nextRetryAt = DateTime.now().add(Duration(seconds: delaySeconds));
+      final nextRetryAt = _now().add(Duration(seconds: delaySeconds));
 
       await _syncQueueDao.markRetry(
         item.id,

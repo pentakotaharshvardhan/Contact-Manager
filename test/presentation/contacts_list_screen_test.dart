@@ -80,6 +80,34 @@ void main() {
 
     expect(find.text('Mina Patel'), findsOneWidget);
     expect(find.text('mina@example.com'), findsOneWidget);
+    expect(find.text('Synced'), findsOneWidget);
+  });
+
+  testWidgets('shows pending and failed sync status as text on tiles', (
+    tester,
+  ) async {
+    final repository = MockContactsRepository();
+    final connectivityService = MockConnectivityService();
+    final syncEngine = MockSyncEngine();
+
+    when(() => connectivityService.hasConnection).thenAnswer((_) async => true);
+    when(() => repository.fetchNextPage()).thenAnswer((_) async => false);
+    when(() => syncEngine.triggerSync()).thenAnswer((_) async {});
+
+    final base = _buildContact();
+    await _pumpContactsScreen(
+      tester,
+      repository: repository,
+      connectivityService: connectivityService,
+      syncEngine: syncEngine,
+      contactsStream: Stream.value([
+        base.copyWith(id: 'c_1', syncStatus: SyncStatus.pending),
+        base.copyWith(id: 'c_2', syncStatus: SyncStatus.failed),
+      ]),
+    );
+
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Failed'), findsOneWidget);
   });
 
   testWidgets('keeps cached contacts visible after a page load fails', (

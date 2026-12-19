@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:contacts_manager/core/error/failures.dart';
 import 'package:contacts_manager/core/network/connectivity_service.dart';
 import 'package:contacts_manager/features/contacts/data/local/app_database.dart';
 import 'package:contacts_manager/features/contacts/data/local/tables.dart';
@@ -20,8 +23,10 @@ void main() {
   late MockRemoteDataSource remoteDataSource;
   late MockConnectivityService connectivityService;
   late SyncEngine syncEngine;
+  late DateTime currentTime;
 
   setUp(() {
+    currentTime = DateTime(2024, 1, 1, 12);
     db = AppDatabase(
       DatabaseConnection(
         NativeDatabase.memory(),
@@ -35,17 +40,24 @@ void main() {
       syncQueueDao: db.syncQueueDao,
       remoteDataSource: remoteDataSource,
       connectivityService: connectivityService,
+      now: () => currentTime,
     );
 
     when(() => connectivityService.hasConnection).thenAnswer((_) async => true);
   });
 
   tearDown(() async {
+    syncEngine.dispose();
     await db.close();
   });
 
-  ContactRow buildContactRow(String id,
-      {int? remoteId, String firstName = 'John'}) {
+  ContactRow buildContactRow(
+    String id, {
+    int? remoteId,
+    String firstName = 'John',
+    SyncStatus status = SyncStatus.pending,
+    bool isDeleted = false,
+  }) {
     return ContactRow(
       id: id,
       remoteId: remoteId,
@@ -57,84 +69,262 @@ void main() {
       company: 'Acme',
       city: 'NYC',
       bloodGroup: 'A+',
-      syncStatus: SyncStatus.pending,
-      isDeleted: false,
-      updatedAt: DateTime.now(),
+      syncStatus: status,
+      isDeleted: isDeleted,
+      updatedAt: DateTime(2024, 1, 1),
+    );
+  }
+
+  UserDto buildUser({int id = 10, String firstName = 'John'}) {
+    return UserDto(
+      id: id,
+      firstName: firstName,
+      lastName: 'Doe',
+      email: 'john@example.com',
+      phone: '123456',
+      avatarUrl: '',
+      company: 'Acme',
+      city: 'NYC',
+      bloodGroup: 'A+',
+    );
+  }
+
+  Future<int> enqueueItem({
+    required String contactId,
+    required SyncOperation operation,
+    String payload = '{}',
+    int retryCount = 0,
+    DateTime? nextRetryAt,
+    QueueStatus status = QueueStatus.pending,
+  }) {
+    return db.syncQueueDao.enqueue(
+      SyncQueueCompanion.insert(
+        contactId: contactId,
+        operation: operation,
+        payload: payload,
+        retryCount: Value(retryCount),
+        nextRetryAt: nextRetryAt ?? currentTime,
+        status: status,
+      ),
     );
   }
 
   test(
-      'SyncEngine multi-update compaction accumulates all field changes into final payload',
-      () async {
-    final contactId = 'c_1';
-    await db.contactsDao
-        .insertLocal(buildContactRow(contactId, remoteId: 10, firstName: 'John'));
+    'SyncEngine multi-update compaction accumulates all field changes into final payload',
+    () async {
+      final contactId = 'c_1';
+      await db.contactsDao.insertLocal(
+        buildContactRow(contactId, remoteId: 10, firstName: 'John'),
+      );
 
-    // Update 1: changes firstName
-    await db.syncQueueDao.enqueue(
-      SyncQueueCompanion.insert(
+      await enqueueItem(
         contactId: contactId,
         operation: SyncOperation.update,
         payload: jsonEncode(
-            {'firstName': 'Johnny', 'phone': '123456', 'city': 'NYC'}),
-        nextRetryAt: DateTime.now(),
-        status: QueueStatus.pending,
-      ),
-    );
-
-    // Update 2: changes phone
-    await db.syncQueueDao.enqueue(
-      SyncQueueCompanion.insert(
+          {'firstName': 'Johnny', 'phone': '123456', 'city': 'NYC'},
+        ),
+      );
+      await enqueueItem(
         contactId: contactId,
         operation: SyncOperation.update,
         payload: jsonEncode(
-            {'firstName': 'Johnny', 'phone': '999999', 'city': 'NYC'}),
-        nextRetryAt: DateTime.now(),
-        status: QueueStatus.pending,
-      ),
-    );
-
-    // Update 3: changes city
-    await db.syncQueueDao.enqueue(
-      SyncQueueCompanion.insert(
+          {'firstName': 'Johnny', 'phone': '999999', 'city': 'NYC'},
+        ),
+      );
+      await enqueueItem(
         contactId: contactId,
         operation: SyncOperation.update,
         payload: jsonEncode({
           'firstName': 'Johnny',
           'phone': '999999',
-          'city': 'Los Angeles'
+          'city': 'Los Angeles',
         }),
-        nextRetryAt: DateTime.now(),
-        status: QueueStatus.pending,
-      ),
-    );
+      );
 
-    when(() => remoteDataSource.updateContact(10, any())).thenAnswer(
-        (_) async => UserDto(
-              id: 10,
-              firstName: 'Johnny',
-              lastName: 'Doe',
-              email: 'john@example.com',
-              phone: '999999',
-              avatarUrl: '',
-              company: 'Acme',
-              city: 'Los Angeles',
-              bloodGroup: 'A+',
-            ));
+      when(() => remoteDataSource.updateContact(10, any())).thenAnswer(
+        (_) async => buildUser(firstName: 'Johnny'),
+      );
+
+      await syncEngine.triggerSync();
+
+      verify(
+        () => remoteDataSource.updateContact(
+          10,
+          any(
+            that: predicate<Map<String, dynamic>>(
+              (map) =>
+                  map['firstName'] == 'Johnny' &&
+                  map['phone'] == '999999' &&
+                  map['city'] == 'Los Angeles',
+            ),
+          ),
+        ),
+      ).called(1);
+
+      final pendingQueue = await db.syncQueueDao.forContact(contactId);
+      expect(pendingQueue, isEmpty);
+    },
+  );
+
+  test('success clears the queue and stores the remote id', () async {
+    await db.contactsDao.insertLocal(buildContactRow('local_1'));
+    await enqueueItem(
+      contactId: 'local_1',
+      operation: SyncOperation.create,
+      payload: jsonEncode({'firstName': 'John'}),
+    );
+    when(
+      () => remoteDataSource.createContact(any()),
+    ).thenAnswer((_) async => buildUser(id: 99));
 
     await syncEngine.triggerSync();
 
-    verify(() => remoteDataSource.updateContact(
-          10,
-          any(
-            that: predicate<Map<String, dynamic>>((map) =>
-                map['firstName'] == 'Johnny' &&
-                map['phone'] == '999999' &&
-                map['city'] == 'Los Angeles'),
-          ),
-        )).called(1);
+    final row = await db.contactsDao.getById('local_1');
+    expect(row!.remoteId, 99);
+    expect(row.syncStatus, SyncStatus.synced);
+    expect(await db.syncQueueDao.forContact('local_1'), isEmpty);
+  });
 
-    final pendingQueue = await db.syncQueueDao.forContact(contactId);
-    expect(pendingQueue, isEmpty);
+  test('failure schedules backoff of 2, 4, 8 and 16 seconds', () async {
+    for (var attempt = 1; attempt <= 4; attempt++) {
+      final id = 'c_$attempt';
+      await db.contactsDao.insertLocal(buildContactRow(id, remoteId: attempt));
+      await enqueueItem(
+        contactId: id,
+        operation: SyncOperation.update,
+        retryCount: attempt - 1,
+      );
+    }
+    when(
+      () => remoteDataSource.updateContact(any(), any()),
+    ).thenThrow(const ServerFailure(500));
+
+    await syncEngine.triggerSync();
+
+    for (var attempt = 1; attempt <= 4; attempt++) {
+      final item = (await db.syncQueueDao.forContact('c_$attempt')).single;
+      expect(item.retryCount, attempt);
+      expect(item.status, QueueStatus.pending);
+      expect(
+        item.nextRetryAt,
+        currentTime.add(Duration(seconds: 2 * (1 << (attempt - 1)))),
+      );
+    }
+  });
+
+  test('the fifth failure marks the item and contact as failed', () async {
+    await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 10));
+    await enqueueItem(
+      contactId: 'c_1',
+      operation: SyncOperation.update,
+      retryCount: 4,
+    );
+    when(
+      () => remoteDataSource.updateContact(any(), any()),
+    ).thenThrow(const ServerFailure(500));
+
+    await syncEngine.triggerSync();
+
+    final item = (await db.syncQueueDao.forContact('c_1')).single;
+    expect(item.status, QueueStatus.failed);
+    expect(item.retryCount, 5);
+    final row = await db.contactsDao.getById('c_1');
+    expect(row!.syncStatus, SyncStatus.failed);
+  });
+
+  test('offline engine makes no remote calls', () async {
+    when(
+      () => connectivityService.hasConnection,
+    ).thenAnswer((_) async => false);
+    await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 10));
+    await enqueueItem(contactId: 'c_1', operation: SyncOperation.update);
+
+    await syncEngine.triggerSync();
+
+    verifyNever(() => remoteDataSource.updateContact(any(), any()));
+    final item = (await db.syncQueueDao.forContact('c_1')).single;
+    expect(item.retryCount, 0);
+    expect(item.nextRetryAt, currentTime);
+  });
+
+  test('network error stops the loop without spending retries', () async {
+    await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 11));
+    await db.contactsDao.insertLocal(buildContactRow('c_2', remoteId: 12));
+    await enqueueItem(contactId: 'c_1', operation: SyncOperation.update);
+    await enqueueItem(contactId: 'c_2', operation: SyncOperation.update);
+    when(
+      () => remoteDataSource.updateContact(11, any()),
+    ).thenThrow(const NetworkFailure());
+
+    await syncEngine.triggerSync();
+
+    verify(() => remoteDataSource.updateContact(11, any())).called(1);
+    verifyNever(() => remoteDataSource.updateContact(12, any()));
+    final item = (await db.syncQueueDao.forContact('c_1')).single;
+    expect(item.retryCount, 0);
+    expect(item.status, QueueStatus.pending);
+    expect(item.nextRetryAt, currentTime);
+  });
+
+  test('failed delete makes the contact reappear with failed status', () async {
+    await db.contactsDao.insertLocal(
+      buildContactRow(
+        'r_7',
+        remoteId: 7,
+        status: SyncStatus.pending,
+        isDeleted: true,
+      ),
+    );
+    await enqueueItem(
+      contactId: 'r_7',
+      operation: SyncOperation.delete,
+      payload: jsonEncode({'id': 7}),
+      retryCount: 4,
+    );
+    when(
+      () => remoteDataSource.deleteContact(7),
+    ).thenThrow(const ServerFailure(500));
+
+    await syncEngine.triggerSync();
+
+    final row = await db.contactsDao.getById('r_7');
+    expect(row!.isDeleted, isFalse);
+    expect(row.syncStatus, SyncStatus.failed);
+    final item = (await db.syncQueueDao.forContact('r_7')).single;
+    expect(item.status, QueueStatus.failed);
+  });
+
+  test('two concurrent sync calls hit the remote only once', () async {
+    await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 10));
+    await enqueueItem(contactId: 'c_1', operation: SyncOperation.update);
+    final completer = Completer<UserDto>();
+    when(
+      () => remoteDataSource.updateContact(10, any()),
+    ).thenAnswer((_) => completer.future);
+
+    final first = syncEngine.triggerSync();
+    final second = syncEngine.triggerSync();
+    completer.complete(buildUser());
+    await Future.wait([first, second]);
+
+    verify(() => remoteDataSource.updateContact(10, any())).called(1);
+    expect(await db.syncQueueDao.forContact('c_1'), isEmpty);
+  });
+
+  test('delete 404 counts as success', () async {
+    await db.contactsDao.insertLocal(buildContactRow('r_7', remoteId: 7));
+    await enqueueItem(
+      contactId: 'r_7',
+      operation: SyncOperation.delete,
+      payload: jsonEncode({'id': 7}),
+    );
+    when(
+      () => remoteDataSource.deleteContact(7),
+    ).thenThrow(const ServerFailure(404));
+
+    await syncEngine.triggerSync();
+
+    expect(await db.contactsDao.getById('r_7'), equals(null));
+    expect(await db.syncQueueDao.forContact('r_7'), isEmpty);
   });
 }

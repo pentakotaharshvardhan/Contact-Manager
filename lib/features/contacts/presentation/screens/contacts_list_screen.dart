@@ -432,25 +432,25 @@ class ContactTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    IconData syncIcon;
-    Color syncColor;
-    String tooltip;
+    String syncLabel;
+    Color syncTextColor;
+    Color syncBackgroundColor;
 
     switch (contact.syncStatus) {
       case SyncStatus.synced:
-        syncIcon = Icons.cloud_done;
-        syncColor = Colors.green;
-        tooltip = 'Synced';
+        syncLabel = 'Synced';
+        syncTextColor = Colors.green.shade800;
+        syncBackgroundColor = Colors.green.shade50;
         break;
       case SyncStatus.pending:
-        syncIcon = Icons.sync;
-        syncColor = Colors.orange;
-        tooltip = 'Pending sync';
+        syncLabel = 'Pending';
+        syncTextColor = Colors.orange.shade800;
+        syncBackgroundColor = Colors.orange.shade50;
         break;
       case SyncStatus.failed:
-        syncIcon = Icons.error;
-        syncColor = Colors.red;
-        tooltip = 'Sync failed';
+        syncLabel = 'Failed';
+        syncTextColor = Colors.red.shade800;
+        syncBackgroundColor = Colors.red.shade50;
         break;
     }
 
@@ -493,9 +493,20 @@ class ContactTile extends StatelessWidget {
                 ),
               ),
             ),
-          Tooltip(
-            message: tooltip,
-            child: Icon(syncIcon, color: syncColor, size: 20),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: syncBackgroundColor,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              syncLabel,
+              style: TextStyle(
+                fontSize: 12,
+                color: syncTextColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),

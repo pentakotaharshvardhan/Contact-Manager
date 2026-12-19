@@ -55,12 +55,14 @@ final contactsRemoteDataSourceProvider =
 });
 
 final syncEngineProvider = Provider<SyncEngine>((ref) {
-  return SyncEngine(
+  final engine = SyncEngine(
     contactsDao: ref.watch(contactsDaoProvider),
     syncQueueDao: ref.watch(syncQueueDaoProvider),
     remoteDataSource: ref.watch(contactsRemoteDataSourceProvider),
     connectivityService: ref.watch(connectivityServiceProvider),
   );
+  ref.onDispose(engine.dispose);
+  return engine;
 });
 
 final contactsRepositoryProvider = Provider<ContactsRepository>((ref) {
