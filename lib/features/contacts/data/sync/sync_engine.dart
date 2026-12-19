@@ -11,12 +11,18 @@ import 'package:contacts_manager/features/contacts/data/local/tables.dart';
 import 'package:contacts_manager/features/contacts/data/remote/contacts_remote_data_source.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/sync_status.dart';
 
+typedef RetryTimerFactory = Timer Function(
+  Duration duration,
+  void Function() callback,
+);
+
 class SyncEngine {
   final ContactsDao _contactsDao;
   final SyncQueueDao _syncQueueDao;
   final ContactsRemoteDataSource _remoteDataSource;
   final ConnectivityService _connectivityService;
   final DateTime Function() _now;
+  final RetryTimerFactory _createTimer;
 
   bool _isSyncing = false;
   bool _disposed = false;
@@ -28,11 +34,13 @@ class SyncEngine {
     required ContactsRemoteDataSource remoteDataSource,
     required ConnectivityService connectivityService,
     DateTime Function()? now,
+    RetryTimerFactory? timerFactory,
   })  : _contactsDao = contactsDao,
         _syncQueueDao = syncQueueDao,
         _remoteDataSource = remoteDataSource,
         _connectivityService = connectivityService,
-        _now = now ?? DateTime.now;
+        _now = now ?? DateTime.now,
+        _createTimer = timerFactory ?? Timer.new;
 
   void dispose() {
     _disposed = true;
@@ -82,7 +90,7 @@ class SyncEngine {
 
     var delay = nextRetryAt.difference(_now());
     if (delay.isNegative) delay = Duration.zero;
-    _retryTimer = Timer(delay, () {
+    _retryTimer = _createTimer(delay, () {
       _retryTimer = null;
       triggerSync();
     });

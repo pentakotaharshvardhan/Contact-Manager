@@ -80,4 +80,27 @@ void main() {
 
     expect(due!.id, other);
   });
+
+  test('watchFailedDelete tracks failed delete items for a contact', () async {
+    final values = <bool>[];
+    final subscription =
+        db.syncQueueDao.watchFailedDelete('r_1').listen(values.add);
+    await pumpEventQueue();
+
+    await db.syncQueueDao.enqueue(
+      SyncQueueCompanion.insert(
+        contactId: 'r_1',
+        operation: SyncOperation.delete,
+        payload: '{}',
+        nextRetryAt: DateTime(2024, 1, 1),
+        status: QueueStatus.failed,
+      ),
+    );
+    await pumpEventQueue();
+    await db.syncQueueDao.removeFailedForContact('r_1');
+    await pumpEventQueue();
+
+    expect(values, [false, true, false]);
+    await subscription.cancel();
+  });
 }

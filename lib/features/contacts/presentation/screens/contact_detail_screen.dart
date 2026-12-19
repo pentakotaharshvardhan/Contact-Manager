@@ -5,6 +5,7 @@ import 'package:contacts_manager/features/contacts/domain/entities/sync_status.d
 import 'package:contacts_manager/features/contacts/presentation/providers/contacts_providers.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/avatar_widget.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/network_status_icon.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/sync_status_pill.dart';
 
 class ContactDetailScreen extends ConsumerWidget {
   final String contactId;
@@ -15,6 +16,7 @@ class ContactDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     const primaryColor = Colors.teal;
     final contactAsync = ref.watch(contactDetailStreamProvider(contactId));
+    final failedDeleteAsync = ref.watch(failedDeleteProvider(contactId));
 
     return Scaffold(
       appBar: AppBar(
@@ -30,6 +32,8 @@ class ContactDetailScreen extends ConsumerWidget {
           if (contact == null) {
             return const Center(child: Text('Contact not found'));
           }
+          final isFailedDelete = contact.syncStatus == SyncStatus.failed &&
+              (failedDeleteAsync.value ?? false);
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -51,28 +55,13 @@ class ContactDetailScreen extends ConsumerWidget {
                       fontSize: 24, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Chip(
-                      label: Text(
-                          'Sync: ${contact.syncStatus.name.toUpperCase()}'),
-                      backgroundColor: contact.syncStatus == SyncStatus.synced
-                          ? Colors.green.shade50
-                          : contact.syncStatus == SyncStatus.pending
-                              ? Colors.orange.shade50
-                              : Colors.red.shade50,
-                      labelStyle: TextStyle(
-                        color: contact.syncStatus == SyncStatus.synced
-                            ? Colors.green.shade800
-                            : contact.syncStatus == SyncStatus.pending
-                                ? Colors.orange.shade800
-                                : Colors.red.shade800,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (contact.bloodGroup.isNotEmpty) ...[
-                      const SizedBox(width: 8),
+                    SyncStatusPill(status: contact.syncStatus),
+                    if (contact.bloodGroup.isNotEmpty)
                       Chip(
                         label: Text('Blood: ${contact.bloodGroup}'),
                         backgroundColor: Colors.red.shade50,
@@ -80,56 +69,59 @@ class ContactDetailScreen extends ConsumerWidget {
                             color: Colors.red.shade800,
                             fontWeight: FontWeight.bold),
                       ),
-                    ],
                   ],
                 ),
-                if (contact.syncStatus == SyncStatus.failed) ...[
+                if (isFailedDelete) ...[
                   const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.shade200),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.warning_amber_rounded,
-                                color: Colors.red.shade700, size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Syncing this contact failed after 5 attempts.',
-                              style: TextStyle(
-                                  color: Colors.red.shade900,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500),
-                            ),
-                          ],
+                  _FailureBox(
+                    title: 'Delete failed',
+                    message:
+                        'This contact could not be deleted after 5 attempts.',
+                    actions: [
+                      ElevatedButton(
+                        onPressed: () {
+                          ref
+                              .read(contactsRepositoryProvider)
+                              .retryFailed();
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red.shade700,
+                          foregroundColor: Colors.white,
                         ),
-                        const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            ElevatedButton.icon(
-                              onPressed: () {
-                                ref
-                                    .read(contactsRepositoryProvider)
-                                    .retryFailed();
-                              },
-                              icon: const Icon(Icons.refresh, size: 16),
-                              label: const Text('Retry Sync'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.red.shade700,
-                                foregroundColor: Colors.white,
-                              ),
-                            ),
-                          ],
+                        child: const Text('Retry delete'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () {
+                          ref
+                              .read(contactsRepositoryProvider)
+                              .keepContact(contactId);
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.teal,
                         ),
-                      ],
-                    ),
+                        child: const Text('Keep contact'),
+                      ),
+                    ],
+                  ),
+                ] else if (contact.syncStatus == SyncStatus.failed) ...[
+                  const SizedBox(height: 12),
+                  _FailureBox(
+                    title: 'Sync failed',
+                    message: 'Syncing this contact failed after 5 attempts.',
+                    actions: [
+                      ElevatedButton(
+                        onPressed: () {
+                          ref
+                              .read(contactsRepositoryProvider)
+                              .retryFailed();
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red.shade700,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('Retry Sync'),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 24),
@@ -243,6 +235,70 @@ class ContactDetailScreen extends ConsumerWidget {
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, st) => Center(child: Text('Error: $e')),
+      ),
+    );
+  }
+}
+
+class _FailureBox extends StatelessWidget {
+  final String title;
+  final String message;
+  final List<Widget> actions;
+
+  const _FailureBox({
+    required this.title,
+    required this.message,
+    required this.actions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.red.shade200),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.warning_amber_rounded,
+                  color: Colors.red.shade700, size: 20),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.red.shade900,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.red.shade900,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: actions,
+          ),
+        ],
       ),
     );
   }

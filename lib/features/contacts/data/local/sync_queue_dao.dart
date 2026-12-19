@@ -125,6 +125,27 @@ class SyncQueueDao extends DatabaseAccessor<AppDatabase>
 
   Stream<int> watchFailedCount() => _watchCount(QueueStatus.failed);
 
+  Stream<bool> watchFailedDelete(String contactId) {
+    final query = select(syncQueue)
+      ..where(
+        (t) =>
+            t.contactId.equals(contactId) &
+            t.operation.equalsValue(SyncOperation.delete) &
+            t.status.equalsValue(QueueStatus.failed),
+      );
+    return query.watch().map((rows) => rows.isNotEmpty);
+  }
+
+  Future<void> removeFailedForContact(String contactId) {
+    return (delete(syncQueue)
+          ..where(
+            (t) =>
+                t.contactId.equals(contactId) &
+                t.status.equalsValue(QueueStatus.failed),
+          ))
+        .go();
+  }
+
   Stream<int> _watchCount(QueueStatus status) {
     final count = syncQueue.id.count();
     final query = selectOnly(syncQueue)

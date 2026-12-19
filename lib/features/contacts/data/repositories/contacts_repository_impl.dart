@@ -260,6 +260,21 @@ class ContactsRepositoryImpl implements ContactsRepository {
   }
 
   @override
+  Future<void> keepContact(String id) async {
+    await _contactsDao.transaction(() async {
+      final existing = await _contactsDao.getById(id);
+      if (existing == null) return;
+      await _syncQueueDao.removeFailedForContact(id);
+      await _contactsDao.updateRow(
+        existing.copyWith(
+          isDeleted: false,
+          syncStatus: SyncStatus.synced,
+        ),
+      );
+    });
+  }
+
+  @override
   Future<void> retryFailed() async {
     await _syncQueueDao.resetFailed(DateTime.now());
     await _syncEngine.triggerSync();

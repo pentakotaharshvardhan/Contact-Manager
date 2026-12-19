@@ -18,5 +18,7 @@ abstract class ContactsRepository {
 
   Future<void> delete(String id);
 
+  Future<void> keepContact(String id);
+
   Future<void> retryFailed();
 }

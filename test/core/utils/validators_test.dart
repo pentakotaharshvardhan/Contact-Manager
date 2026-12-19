@@ -19,8 +19,10 @@ void main() {
     test('validatePhone checks valid phone format', () {
       expect(Validators.validatePhone(null), 'Phone number is required');
       expect(Validators.validatePhone('123'), 'Enter a valid phone number');
+      expect(Validators.validatePhone('123456789'), 'Enter a valid phone number');
       expect(Validators.validatePhone('+1 (555) 123-4567'), null);
       expect(Validators.validatePhone('1234567890'), null);
+      expect(Validators.validatePhone('+91 98765 43210'), null);
     });
   });
 }

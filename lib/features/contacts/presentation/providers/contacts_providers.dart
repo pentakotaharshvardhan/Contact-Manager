@@ -110,6 +110,12 @@ final failedQueueCountProvider = StreamProvider.autoDispose<int>((ref) {
   return dao.watchFailedCount();
 });
 
+final failedDeleteProvider =
+    StreamProvider.autoDispose.family<bool, String>((ref, contactId) {
+  final dao = ref.watch(syncQueueDaoProvider);
+  return dao.watchFailedDelete(contactId);
+});
+
 final connectivityStreamProvider = StreamProvider.autoDispose<bool>((ref) {
   final service = ref.watch(connectivityServiceProvider);
   return service.onConnectivityChanged;

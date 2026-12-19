@@ -229,4 +229,40 @@ void main() {
     final stored = await db.contactsDao.getById(row.id);
     expect(stored!.isDeleted, isTrue);
   });
+
+  test('keepContact removes failed delete and restores synced status', () async {
+    final row = ContactRow(
+      id: 'r_7',
+      remoteId: 7,
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace@example.com',
+      phone: '5559876543',
+      avatarUrl: '',
+      company: 'Navy',
+      city: 'Arlington',
+      bloodGroup: '',
+      syncStatus: SyncStatus.failed,
+      isDeleted: false,
+      updatedAt: DateTime(2024, 1, 1),
+    );
+    await db.contactsDao.insertLocal(row);
+    await db.syncQueueDao.enqueue(
+      SyncQueueCompanion.insert(
+        contactId: 'r_7',
+        operation: SyncOperation.delete,
+        payload: jsonEncode({'id': 7}),
+        retryCount: const Value(5),
+        nextRetryAt: DateTime(2024, 1, 1),
+        status: QueueStatus.failed,
+      ),
+    );
+
+    await repository.keepContact('r_7');
+
+    expect(await db.syncQueueDao.forContact('r_7'), isEmpty);
+    final stored = await db.contactsDao.getById('r_7');
+    expect(stored!.isDeleted, isFalse);
+    expect(stored.syncStatus, SyncStatus.synced);
+  });
 }

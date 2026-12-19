@@ -18,6 +18,47 @@ class MockRemoteDataSource extends Mock implements ContactsRemoteDataSource {}
 
 class MockConnectivityService extends Mock implements ConnectivityService {}
 
+class FakeTimer implements Timer {
+  final Duration duration;
+  final void Function() _callback;
+  bool _active = true;
+
+  FakeTimer(this.duration, this._callback);
+
+  void fire() {
+    if (!_active) return;
+    _active = false;
+    _callback();
+  }
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
+}
+
+class FakeTimerFactory {
+  final List<FakeTimer> timers = [];
+
+  Timer create(Duration duration, void Function() callback) {
+    final timer = FakeTimer(duration, callback);
+    timers.add(timer);
+    return timer;
+  }
+}
+
+Future<void> _waitFor(Future<bool> Function() condition) async {
+  for (var i = 0; i < 500; i++) {
+    if (await condition()) return;
+    await Future<void>.delayed(Duration.zero);
+  }
+  fail('Timed out waiting for condition');
+}
+
 void main() {
   late AppDatabase db;
   late MockRemoteDataSource remoteDataSource;
@@ -210,6 +251,61 @@ void main() {
         currentTime.add(Duration(seconds: 2 * (1 << (attempt - 1)))),
       );
     }
+  });
+
+  test('scheduled retry timers convert pending to failed after five attempts', () async {
+    final factory = FakeTimerFactory();
+    final engine = SyncEngine(
+      contactsDao: db.contactsDao,
+      syncQueueDao: db.syncQueueDao,
+      remoteDataSource: remoteDataSource,
+      connectivityService: connectivityService,
+      now: () => currentTime,
+      timerFactory: factory.create,
+    );
+    addTearDown(engine.dispose);
+
+    await db.contactsDao.insertLocal(buildContactRow('c_1', remoteId: 10));
+    await enqueueItem(contactId: 'c_1', operation: SyncOperation.update);
+    when(
+      () => remoteDataSource.updateContact(any(), any()),
+    ).thenThrow(const ServerFailure(500));
+
+    await engine.triggerSync();
+    expect(factory.timers, hasLength(1));
+    expect(factory.timers.first.duration, const Duration(seconds: 2));
+
+    for (var i = 0; i < 4; i++) {
+      final timer = factory.timers[i];
+      currentTime = currentTime.add(timer.duration);
+      timer.fire();
+      if (i < 3) {
+        await _waitFor(() async => factory.timers.length > i + 1);
+      } else {
+        await _waitFor(
+          () async =>
+              (await db.syncQueueDao.forContact('c_1')).single.status ==
+              QueueStatus.failed,
+        );
+      }
+    }
+
+    expect(
+      factory.timers.map((timer) => timer.duration).toList(),
+      const [
+        Duration(seconds: 2),
+        Duration(seconds: 4),
+        Duration(seconds: 8),
+        Duration(seconds: 16),
+      ],
+    );
+    expect(factory.timers, hasLength(4));
+    final item = (await db.syncQueueDao.forContact('c_1')).single;
+    expect(item.status, QueueStatus.failed);
+    expect(item.retryCount, 5);
+    final row = await db.contactsDao.getById('c_1');
+    expect(row!.syncStatus, SyncStatus.failed);
+    verify(() => remoteDataSource.updateContact(10, any())).called(5);
   });
 
   test('the fifth failure marks the item and contact as failed', () async {

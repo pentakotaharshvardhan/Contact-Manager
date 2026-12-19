@@ -1,0 +1,119 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:contacts_manager/features/contacts/domain/entities/contact.dart';
+import 'package:contacts_manager/features/contacts/domain/entities/sync_status.dart';
+import 'package:contacts_manager/features/contacts/domain/repositories/contacts_repository.dart';
+import 'package:contacts_manager/features/contacts/presentation/providers/contacts_providers.dart';
+import 'package:contacts_manager/features/contacts/presentation/screens/contact_detail_screen.dart';
+
+class MockContactsRepository extends Mock implements ContactsRepository {}
+
+Contact buildFailedContact() {
+  return Contact(
+    id: 'r_7',
+    remoteId: 7,
+    firstName: 'Grace',
+    lastName: 'Hopper',
+    email: 'grace@example.com',
+    phone: '1234567890',
+    syncStatus: SyncStatus.failed,
+    isDeleted: false,
+    updatedAt: DateTime(2024, 1, 1),
+  );
+}
+
+Future<void> pumpDetail(
+  WidgetTester tester, {
+  required Contact contact,
+  required bool failedDelete,
+  required ContactsRepository repository,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        contactsRepositoryProvider.overrideWith((ref) => repository),
+        contactDetailStreamProvider.overrideWith(
+          (ref, id) => Stream.value(contact),
+        ),
+        failedDeleteProvider.overrideWith(
+          (ref, id) => Stream.value(failedDelete),
+        ),
+        connectivityStreamProvider.overrideWith(
+          (ref) => const Stream<bool>.empty(),
+        ),
+      ],
+      child: MaterialApp(
+        home: ContactDetailScreen(contactId: contact.id),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('failed delete shows Delete failed, Retry delete and Keep contact', (
+    tester,
+  ) async {
+    final repository = MockContactsRepository();
+    when(() => repository.keepContact('r_7')).thenAnswer((_) async {});
+    when(() => repository.retryFailed()).thenAnswer((_) async {});
+
+    await pumpDetail(
+      tester,
+      contact: buildFailedContact(),
+      failedDelete: true,
+      repository: repository,
+    );
+
+    expect(find.text('Delete failed'), findsOneWidget);
+    expect(find.text('Retry delete'), findsOneWidget);
+    expect(find.text('Keep contact'), findsOneWidget);
+    expect(find.text('Failed'), findsOneWidget);
+
+    await tester.tap(find.text('Keep contact'));
+    await tester.pump();
+
+    verify(() => repository.keepContact('r_7')).called(1);
+  });
+
+  testWidgets('Retry delete resets failed items through retryFailed', (
+    tester,
+  ) async {
+    final repository = MockContactsRepository();
+    when(() => repository.retryFailed()).thenAnswer((_) async {});
+
+    await pumpDetail(
+      tester,
+      contact: buildFailedContact(),
+      failedDelete: true,
+      repository: repository,
+    );
+
+    await tester.tap(find.text('Retry delete'));
+    await tester.pump();
+
+    verify(() => repository.retryFailed()).called(1);
+  });
+
+  testWidgets('non-delete failure shows sync failure without Keep contact', (
+    tester,
+  ) async {
+    final repository = MockContactsRepository();
+    when(() => repository.retryFailed()).thenAnswer((_) async {});
+
+    await pumpDetail(
+      tester,
+      contact: buildFailedContact(),
+      failedDelete: false,
+      repository: repository,
+    );
+
+    expect(find.text('Sync failed'), findsOneWidget);
+    expect(find.text('Retry Sync'), findsOneWidget);
+    expect(find.text('Delete failed'), findsNothing);
+    expect(find.text('Keep contact'), findsNothing);
+  });
+}

@@ -5,11 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:contacts_manager/config/app_config.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact.dart';
-import 'package:contacts_manager/features/contacts/domain/entities/sync_status.dart';
 import 'package:contacts_manager/features/contacts/presentation/providers/contacts_providers.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/avatar_widget.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/network_status_icon.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/sync_status_banner.dart';
+import 'package:contacts_manager/features/contacts/presentation/widgets/sync_status_pill.dart';
 
 class ContactsListScreen extends ConsumerStatefulWidget {
   const ContactsListScreen({super.key});
@@ -432,28 +432,6 @@ class ContactTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String syncLabel;
-    Color syncTextColor;
-    Color syncBackgroundColor;
-
-    switch (contact.syncStatus) {
-      case SyncStatus.synced:
-        syncLabel = 'Synced';
-        syncTextColor = Colors.green.shade800;
-        syncBackgroundColor = Colors.green.shade50;
-        break;
-      case SyncStatus.pending:
-        syncLabel = 'Pending';
-        syncTextColor = Colors.orange.shade800;
-        syncBackgroundColor = Colors.orange.shade50;
-        break;
-      case SyncStatus.failed:
-        syncLabel = 'Failed';
-        syncTextColor = Colors.red.shade800;
-        syncBackgroundColor = Colors.red.shade50;
-        break;
-    }
-
     return ListTile(
       leading: AvatarWidget(
         avatarUrl: contact.avatarUrl,
@@ -493,21 +471,7 @@ class ContactTile extends StatelessWidget {
                 ),
               ),
             ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: syncBackgroundColor,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              syncLabel,
-              style: TextStyle(
-                fontSize: 12,
-                color: syncTextColor,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
+          SyncStatusPill(status: contact.syncStatus),
         ],
       ),
       onTap: () => context.go('/contact/${contact.id}'),
