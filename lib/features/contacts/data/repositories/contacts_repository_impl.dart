@@ -85,6 +85,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
             city: user.city,
             bloodGroup: user.bloodGroup,
             syncStatus: SyncStatus.synced,
+            isLocallyModified: false,
             isDeleted: false,
             updatedAt: DateTime.now(),
           ),
@@ -121,6 +122,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
             city: user.city,
             bloodGroup: user.bloodGroup,
             syncStatus: SyncStatus.synced,
+            isLocallyModified: false,
             isDeleted: false,
             updatedAt: DateTime.now(),
           ),
@@ -151,6 +153,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
             city: user.city,
             bloodGroup: user.bloodGroup,
             syncStatus: SyncStatus.synced,
+            isLocallyModified: false,
             isDeleted: false,
             updatedAt: DateTime.now(),
           ),
@@ -177,6 +180,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
       city: draft.city,
       bloodGroup: draft.bloodGroup,
       syncStatus: SyncStatus.pending,
+      isLocallyModified: true,
       isDeleted: false,
       updatedAt: now,
     );
@@ -202,6 +206,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
       syncStatus: contact.syncStatus == SyncStatus.synced
           ? SyncStatus.pending
           : contact.syncStatus,
+      isLocallyModified: true,
       updatedAt: now,
     );
 
@@ -242,6 +247,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
         await _contactsDao.updateRow(
           existing.copyWith(
             syncStatus: SyncStatus.pending,
+            isLocallyModified: true,
             isDeleted: true,
             updatedAt: now,
           ),

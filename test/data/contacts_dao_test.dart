@@ -42,6 +42,7 @@ void main() {
       city: city,
       bloodGroup: '',
       syncStatus: status,
+      isLocallyModified: false,
       isDeleted: false,
       updatedAt: DateTime(2024, 1, 1),
     );

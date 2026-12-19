@@ -18,6 +18,8 @@ class Contacts extends Table {
   TextColumn get city => text()();
   TextColumn get bloodGroup => text()();
   TextColumn get syncStatus => textEnum<SyncStatus>()();
+  BoolColumn get isLocallyModified =>
+      boolean().withDefault(const Constant(false))();
   BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
 

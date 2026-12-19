@@ -120,6 +120,21 @@ class $ContactsTable extends Contacts
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<SyncStatus>($ContactsTable.$convertersyncStatus);
+  static const VerificationMeta _isLocallyModifiedMeta = const VerificationMeta(
+    'isLocallyModified',
+  );
+  @override
+  late final GeneratedColumn<bool> isLocallyModified = GeneratedColumn<bool>(
+    'is_locally_modified',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_locally_modified" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _isDeletedMeta = const VerificationMeta(
     'isDeleted',
   );
@@ -159,6 +174,7 @@ class $ContactsTable extends Contacts
     city,
     bloodGroup,
     syncStatus,
+    isLocallyModified,
     isDeleted,
     updatedAt,
   ];
@@ -249,6 +265,15 @@ class $ContactsTable extends Contacts
     } else if (isInserting) {
       context.missing(_bloodGroupMeta);
     }
+    if (data.containsKey('is_locally_modified')) {
+      context.handle(
+        _isLocallyModifiedMeta,
+        isLocallyModified.isAcceptableOrUnknown(
+          data['is_locally_modified']!,
+          _isLocallyModifiedMeta,
+        ),
+      );
+    }
     if (data.containsKey('is_deleted')) {
       context.handle(
         _isDeletedMeta,
@@ -318,6 +343,10 @@ class $ContactsTable extends Contacts
           data['${effectivePrefix}sync_status'],
         )!,
       ),
+      isLocallyModified: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_locally_modified'],
+      )!,
       isDeleted: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_deleted'],
@@ -350,6 +379,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
   final String city;
   final String bloodGroup;
   final SyncStatus syncStatus;
+  final bool isLocallyModified;
   final bool isDeleted;
   final DateTime updatedAt;
   const ContactRow({
@@ -364,6 +394,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
     required this.city,
     required this.bloodGroup,
     required this.syncStatus,
+    required this.isLocallyModified,
     required this.isDeleted,
     required this.updatedAt,
   });
@@ -387,6 +418,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
         $ContactsTable.$convertersyncStatus.toSql(syncStatus),
       );
     }
+    map['is_locally_modified'] = Variable<bool>(isLocallyModified);
     map['is_deleted'] = Variable<bool>(isDeleted);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -407,6 +439,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
       city: Value(city),
       bloodGroup: Value(bloodGroup),
       syncStatus: Value(syncStatus),
+      isLocallyModified: Value(isLocallyModified),
       isDeleted: Value(isDeleted),
       updatedAt: Value(updatedAt),
     );
@@ -431,6 +464,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
       syncStatus: $ContactsTable.$convertersyncStatus.fromJson(
         serializer.fromJson<String>(json['syncStatus']),
       ),
+      isLocallyModified: serializer.fromJson<bool>(json['isLocallyModified']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -452,6 +486,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
       'syncStatus': serializer.toJson<String>(
         $ContactsTable.$convertersyncStatus.toJson(syncStatus),
       ),
+      'isLocallyModified': serializer.toJson<bool>(isLocallyModified),
       'isDeleted': serializer.toJson<bool>(isDeleted),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -469,6 +504,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
     String? city,
     String? bloodGroup,
     SyncStatus? syncStatus,
+    bool? isLocallyModified,
     bool? isDeleted,
     DateTime? updatedAt,
   }) => ContactRow(
@@ -483,6 +519,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
     city: city ?? this.city,
     bloodGroup: bloodGroup ?? this.bloodGroup,
     syncStatus: syncStatus ?? this.syncStatus,
+    isLocallyModified: isLocallyModified ?? this.isLocallyModified,
     isDeleted: isDeleted ?? this.isDeleted,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -503,6 +540,9 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
       syncStatus: data.syncStatus.present
           ? data.syncStatus.value
           : this.syncStatus,
+      isLocallyModified: data.isLocallyModified.present
+          ? data.isLocallyModified.value
+          : this.isLocallyModified,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -522,6 +562,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
           ..write('city: $city, ')
           ..write('bloodGroup: $bloodGroup, ')
           ..write('syncStatus: $syncStatus, ')
+          ..write('isLocallyModified: $isLocallyModified, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -541,6 +582,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
     city,
     bloodGroup,
     syncStatus,
+    isLocallyModified,
     isDeleted,
     updatedAt,
   );
@@ -559,6 +601,7 @@ class ContactRow extends DataClass implements Insertable<ContactRow> {
           other.city == this.city &&
           other.bloodGroup == this.bloodGroup &&
           other.syncStatus == this.syncStatus &&
+          other.isLocallyModified == this.isLocallyModified &&
           other.isDeleted == this.isDeleted &&
           other.updatedAt == this.updatedAt);
 }
@@ -575,6 +618,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
   final Value<String> city;
   final Value<String> bloodGroup;
   final Value<SyncStatus> syncStatus;
+  final Value<bool> isLocallyModified;
   final Value<bool> isDeleted;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -590,6 +634,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
     this.city = const Value.absent(),
     this.bloodGroup = const Value.absent(),
     this.syncStatus = const Value.absent(),
+    this.isLocallyModified = const Value.absent(),
     this.isDeleted = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -606,6 +651,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
     required String city,
     required String bloodGroup,
     required SyncStatus syncStatus,
+    this.isLocallyModified = const Value.absent(),
     this.isDeleted = const Value.absent(),
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -632,6 +678,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
     Expression<String>? city,
     Expression<String>? bloodGroup,
     Expression<String>? syncStatus,
+    Expression<bool>? isLocallyModified,
     Expression<bool>? isDeleted,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -648,6 +695,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
       if (city != null) 'city': city,
       if (bloodGroup != null) 'blood_group': bloodGroup,
       if (syncStatus != null) 'sync_status': syncStatus,
+      if (isLocallyModified != null) 'is_locally_modified': isLocallyModified,
       if (isDeleted != null) 'is_deleted': isDeleted,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -666,6 +714,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
     Value<String>? city,
     Value<String>? bloodGroup,
     Value<SyncStatus>? syncStatus,
+    Value<bool>? isLocallyModified,
     Value<bool>? isDeleted,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
@@ -682,6 +731,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
       city: city ?? this.city,
       bloodGroup: bloodGroup ?? this.bloodGroup,
       syncStatus: syncStatus ?? this.syncStatus,
+      isLocallyModified: isLocallyModified ?? this.isLocallyModified,
       isDeleted: isDeleted ?? this.isDeleted,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -726,6 +776,9 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
         $ContactsTable.$convertersyncStatus.toSql(syncStatus.value),
       );
     }
+    if (isLocallyModified.present) {
+      map['is_locally_modified'] = Variable<bool>(isLocallyModified.value);
+    }
     if (isDeleted.present) {
       map['is_deleted'] = Variable<bool>(isDeleted.value);
     }
@@ -752,6 +805,7 @@ class ContactsCompanion extends UpdateCompanion<ContactRow> {
           ..write('city: $city, ')
           ..write('bloodGroup: $bloodGroup, ')
           ..write('syncStatus: $syncStatus, ')
+          ..write('isLocallyModified: $isLocallyModified, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -1304,6 +1358,7 @@ typedef $$ContactsTableCreateCompanionBuilder =
       required String city,
       required String bloodGroup,
       required SyncStatus syncStatus,
+      Value<bool> isLocallyModified,
       Value<bool> isDeleted,
       required DateTime updatedAt,
       Value<int> rowid,
@@ -1321,6 +1376,7 @@ typedef $$ContactsTableUpdateCompanionBuilder =
       Value<String> city,
       Value<String> bloodGroup,
       Value<SyncStatus> syncStatus,
+      Value<bool> isLocallyModified,
       Value<bool> isDeleted,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -1389,6 +1445,11 @@ class $$ContactsTableFilterComposer
   get syncStatus => $composableBuilder(
     column: $table.syncStatus,
     builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<bool> get isLocallyModified => $composableBuilder(
+    column: $table.isLocallyModified,
+    builder: (column) => ColumnFilters(column),
   );
 
   ColumnFilters<bool> get isDeleted => $composableBuilder(
@@ -1466,6 +1527,11 @@ class $$ContactsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isLocallyModified => $composableBuilder(
+    column: $table.isLocallyModified,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isDeleted => $composableBuilder(
     column: $table.isDeleted,
     builder: (column) => ColumnOrderings(column),
@@ -1524,6 +1590,11 @@ class $$ContactsTableAnnotationComposer
         builder: (column) => column,
       );
 
+  GeneratedColumn<bool> get isLocallyModified => $composableBuilder(
+    column: $table.isLocallyModified,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get isDeleted =>
       $composableBuilder(column: $table.isDeleted, builder: (column) => column);
 
@@ -1573,6 +1644,7 @@ class $$ContactsTableTableManager
                 Value<String> city = const Value.absent(),
                 Value<String> bloodGroup = const Value.absent(),
                 Value<SyncStatus> syncStatus = const Value.absent(),
+                Value<bool> isLocallyModified = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -1588,6 +1660,7 @@ class $$ContactsTableTableManager
                 city: city,
                 bloodGroup: bloodGroup,
                 syncStatus: syncStatus,
+                isLocallyModified: isLocallyModified,
                 isDeleted: isDeleted,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -1605,6 +1678,7 @@ class $$ContactsTableTableManager
                 required String city,
                 required String bloodGroup,
                 required SyncStatus syncStatus,
+                Value<bool> isLocallyModified = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -1620,6 +1694,7 @@ class $$ContactsTableTableManager
                 city: city,
                 bloodGroup: bloodGroup,
                 syncStatus: syncStatus,
+                isLocallyModified: isLocallyModified,
                 isDeleted: isDeleted,
                 updatedAt: updatedAt,
                 rowid: rowid,

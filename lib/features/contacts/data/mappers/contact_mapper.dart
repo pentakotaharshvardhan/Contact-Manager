@@ -36,6 +36,7 @@ extension ContactEntityMapper on Contact {
       city: city,
       bloodGroup: bloodGroup,
       syncStatus: syncStatus,
+      isLocallyModified: false,
       isDeleted: isDeleted,
       updatedAt: updatedAt,
     );

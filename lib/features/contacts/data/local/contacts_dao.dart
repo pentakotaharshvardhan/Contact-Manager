@@ -50,7 +50,9 @@ class ContactsDao extends DatabaseAccessor<AppDatabase>
     return transaction(() async {
       for (final row in rows) {
         final existing = await getById(row.id);
-        if (existing != null && existing.syncStatus != SyncStatus.synced) {
+        if (existing != null &&
+            (existing.syncStatus != SyncStatus.synced ||
+                existing.isLocallyModified)) {
           continue;
         }
         await into(contacts).insertOnConflictUpdate(row.toCompanion(false));

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/sync_status.dart';
@@ -31,6 +32,21 @@ Future<void> pumpDetail(
   required ContactsRepository repository,
   double textScale = 1,
 }) async {
+  final router = GoRouter(
+    initialLocation: '/contact/${contact.id}',
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const Scaffold(body: Text('Home')),
+      ),
+      GoRoute(
+        path: '/contact/:id',
+        builder: (context, state) =>
+            ContactDetailScreen(contactId: state.pathParameters['id']!),
+      ),
+    ],
+  );
+
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -45,14 +61,14 @@ Future<void> pumpDetail(
           (ref) => const Stream<bool>.empty(),
         ),
       ],
-      child: MaterialApp(
+      child: MaterialApp.router(
+        routerConfig: router,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
-        home: ContactDetailScreen(contactId: contact.id),
       ),
     ),
   );
@@ -144,6 +160,51 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('delete asks for confirmation and respects cancel', (
+    tester,
+  ) async {
+    final repository = MockContactsRepository();
+    when(() => repository.delete('r_7')).thenAnswer((_) async {});
+
+    await pumpDetail(
+      tester,
+      contact: buildFailedContact(),
+      failedDelete: false,
+      repository: repository,
+    );
+
+    final deleteButton = find.text('Delete');
+    await tester.ensureVisible(deleteButton);
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Delete Contact'), findsOneWidget);
+    expect(
+      find.text('Are you sure you want to delete Grace Hopper?'),
+      findsOneWidget,
+    );
+    verifyNever(() => repository.delete('r_7'));
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Delete Contact'), findsNothing);
+    verifyNever(() => repository.delete('r_7'));
+
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(TextButton, 'Delete'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    verify(() => repository.delete('r_7')).called(1);
+    expect(find.text('Home'), findsOneWidget);
+  });
 
   testWidgets('non-delete failure shows sync failure without Keep contact', (
     tester,

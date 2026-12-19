@@ -22,7 +22,7 @@ class Validators {
       return 'Phone number is required';
     }
     final digits = value.replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 10 || digits.length > 15) {
+    if (digits.length < 10 || digits.length > 13) {
       return 'Enter a valid phone number';
     }
     final phoneRegex = RegExp(r'^\+?[\d\s\-\(\)]+$');

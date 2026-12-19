@@ -111,6 +111,7 @@ void main() {
       city: 'NYC',
       bloodGroup: 'A+',
       syncStatus: status,
+      isLocallyModified: true,
       isDeleted: isDeleted,
       updatedAt: DateTime(2024, 1, 1),
     );

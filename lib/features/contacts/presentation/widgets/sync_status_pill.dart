@@ -3,8 +3,9 @@ import 'package:contacts_manager/features/contacts/domain/entities/sync_status.d
 
 class SyncStatusPill extends StatelessWidget {
   final SyncStatus status;
+  final bool asChip;
 
-  const SyncStatusPill({super.key, required this.status});
+  const SyncStatusPill({super.key, required this.status, this.asChip = false});
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +29,14 @@ class SyncStatusPill extends StatelessWidget {
         textColor = Colors.red.shade800;
         backgroundColor = Colors.red.shade50;
         break;
+    }
+
+    if (asChip) {
+      return Chip(
+        label: Text(label),
+        backgroundColor: backgroundColor,
+        labelStyle: TextStyle(color: textColor, fontWeight: FontWeight.bold),
+      );
     }
 
     return Container(

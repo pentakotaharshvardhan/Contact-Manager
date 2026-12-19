@@ -274,6 +274,7 @@ void main() {
       city: 'Arlington',
       bloodGroup: '',
       syncStatus: SyncStatus.synced,
+      isLocallyModified: true,
       isDeleted: false,
       updatedAt: DateTime(2024, 1, 1),
     );
@@ -334,6 +335,7 @@ void main() {
         city: 'Arlington',
         bloodGroup: '',
         syncStatus: SyncStatus.failed,
+        isLocallyModified: true,
         isDeleted: false,
         updatedAt: DateTime(2024, 1, 1),
       );

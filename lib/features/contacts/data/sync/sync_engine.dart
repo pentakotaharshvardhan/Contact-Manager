@@ -178,15 +178,30 @@ class SyncEngine {
           break;
 
         case SyncOperation.delete:
+          var hardDelete = contact.remoteId == null;
           if (contact.remoteId != null) {
             try {
               await _remoteDataSource.deleteContact(contact.remoteId!);
             } on ServerFailure catch (failure) {
-              if (failure.statusCode != 404) rethrow;
+              if (failure.statusCode == 404) {
+                hardDelete = true;
+              } else {
+                rethrow;
+              }
             }
           }
           await _contactsDao.transaction(() async {
-            await _contactsDao.hardDelete(item.contactId);
+            if (hardDelete) {
+              await _contactsDao.hardDelete(item.contactId);
+            } else {
+              await _contactsDao.updateRow(
+                contact.copyWith(
+                  syncStatus: SyncStatus.synced,
+                  isLocallyModified: true,
+                  isDeleted: true,
+                ),
+              );
+            }
             await _syncQueueDao.remove(item.id);
           });
           break;

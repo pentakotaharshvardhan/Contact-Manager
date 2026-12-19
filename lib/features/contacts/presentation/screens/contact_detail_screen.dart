@@ -51,9 +51,6 @@ class ContactDetailScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
                 Text(
                   contact.fullName,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
@@ -65,7 +62,7 @@ class ContactDetailScreen extends ConsumerWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    SyncStatusPill(status: contact.syncStatus),
+                    SyncStatusPill(status: contact.syncStatus, asChip: true),
                     if (contact.bloodGroup.isNotEmpty)
                       Chip(
                         label: Text('Blood: ${contact.bloodGroup}'),
@@ -170,7 +167,42 @@ class ContactDetailScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 24),
-                _DetailActions(contactId: contactId, contact: contact),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () =>
+                            context.go('/contact/${contact.id}/edit'),
+                        icon: const Icon(Icons.edit, color: Colors.white),
+                        label: const Text('Edit'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () => _confirmDelete(context, ref, contact),
+                        icon: const Icon(Icons.delete, color: Colors.white),
+                        label: const Text('Delete'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           );
@@ -180,15 +212,12 @@ class ContactDetailScreen extends ConsumerWidget {
       ),
     );
   }
-}
 
-class _DetailActions extends ConsumerWidget {
-  final String contactId;
-  final Contact contact;
-
-  const _DetailActions({required this.contactId, required this.contact});
-
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    Contact contact,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -208,59 +237,10 @@ class _DetailActions extends ConsumerWidget {
     );
     if (confirmed != true) return;
 
-    await ref.read(contactsRepositoryProvider).delete(contactId);
+    await ref.read(contactsRepositoryProvider).delete(contact.id);
     if (context.mounted) {
       context.go('/');
     }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final editButton = ElevatedButton.icon(
-      onPressed: () => context.go('/contact/$contactId/edit'),
-      icon: const Icon(Icons.edit, color: Colors.white),
-      label: const Text('Edit'),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: Colors.green,
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
-
-    final deleteButton = ElevatedButton.icon(
-      onPressed: () => _confirmDelete(context, ref),
-      icon: const Icon(Icons.delete, color: Colors.white),
-      label: const Text('Delete'),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        final stackButtons = constraints.maxWidth < 360 || textScale > 1.3;
-
-        if (stackButtons) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [editButton, const SizedBox(height: 12), deleteButton],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(child: editButton),
-            const SizedBox(width: 16),
-            Expanded(child: deleteButton),
-          ],
-        );
-      },
-    );
   }
 }
 

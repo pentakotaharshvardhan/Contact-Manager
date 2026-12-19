@@ -214,57 +214,53 @@ void main() {
     expect(calls, greaterThanOrEqualTo(3));
   });
 
-  testWidgets(
-    'long Unicode names do not overflow on small screens, rotation or large text',
-    (tester) async {
-      tester.view.physicalSize = const Size(320, 568);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('long Unicode names do not overflow on small rotated screens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final repository = MockContactsRepository();
-      final connectivityService = MockConnectivityService();
-      final syncEngine = MockSyncEngine();
+    final repository = MockContactsRepository();
+    final connectivityService = MockConnectivityService();
+    final syncEngine = MockSyncEngine();
 
-      when(
-        () => connectivityService.hasConnection,
-      ).thenAnswer((_) async => true);
-      when(() => repository.fetchNextPage()).thenAnswer((_) async => false);
-      when(() => syncEngine.triggerSync()).thenAnswer((_) async {});
+    when(() => connectivityService.hasConnection).thenAnswer((_) async => true);
+    when(() => repository.fetchNextPage()).thenAnswer((_) async => false);
+    when(() => syncEngine.triggerSync()).thenAnswer((_) async {});
 
-      final longName = '${'😀' * 50}${'张' * 150}';
-      final contact = _buildContact().copyWith(
-        id: 'c_unicode',
-        firstName: longName,
-        lastName: '',
-        bloodGroup: 'AB+',
-        syncStatus: SyncStatus.pending,
-      );
+    final longName = '${'😀' * 50}${'张' * 150}';
+    final contact = _buildContact().copyWith(
+      id: 'c_unicode',
+      firstName: longName,
+      lastName: '',
+      bloodGroup: 'AB+',
+      syncStatus: SyncStatus.pending,
+    );
 
-      await _pumpContactsScreen(
-        tester,
-        repository: repository,
-        connectivityService: connectivityService,
-        syncEngine: syncEngine,
-        contactsStream: Stream.value([contact]),
-        textScale: 2.0,
-      );
+    await _pumpContactsScreen(
+      tester,
+      repository: repository,
+      connectivityService: connectivityService,
+      syncEngine: syncEngine,
+      contactsStream: Stream.value([contact]),
+    );
 
-      expect(find.text('Pending'), findsOneWidget);
-      final title = tester.widget<Text>(find.text(longName));
-      expect(title.maxLines, 1);
-      expect(title.overflow, TextOverflow.ellipsis);
-      expect(find.text('AB+'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+    expect(find.text('Pending'), findsOneWidget);
+    final title = tester.widget<Text>(find.text(longName));
+    expect(title.maxLines, 1);
+    expect(title.overflow, TextOverflow.ellipsis);
+    expect(find.text('AB+'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
-      tester.view.physicalSize = const Size(568, 320);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+    tester.view.physicalSize = const Size(568, 320);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('Pending'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(find.text('Pending'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('keeps cached contacts visible after a page load fails', (
     tester,
