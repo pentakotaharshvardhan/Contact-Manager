@@ -148,6 +148,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
   }
 
   Future<void> _save(Contact? existingContact) async {
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSubmitting = true);

@@ -417,7 +417,7 @@ class _ContactsListScreenState extends ConsumerState<ContactsListScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => context.go('/create'),
+        onPressed: () => context.go('/contact/new'),
         backgroundColor: primaryColor,
         child: const Icon(Icons.add, color: Colors.white),
       ),
@@ -499,7 +499,7 @@ class ContactTile extends StatelessWidget {
           ),
         ],
       ),
-      onTap: () => context.go('/detail/${contact.id}'),
+      onTap: () => context.go('/contact/${contact.id}'),
     );
   }
 }

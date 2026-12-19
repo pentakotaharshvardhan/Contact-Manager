@@ -11,22 +11,24 @@ final appRouter = GoRouter(
       builder: (context, state) => const ContactsListScreen(),
       routes: [
         GoRoute(
-          path: 'detail/:id',
+          path: 'contact/new',
+          builder: (context, state) => const ContactFormScreen(),
+        ),
+        GoRoute(
+          path: 'contact/:id',
           builder: (context, state) {
             final id = state.pathParameters['id']!;
             return ContactDetailScreen(contactId: id);
           },
-        ),
-        GoRoute(
-          path: 'create',
-          builder: (context, state) => const ContactFormScreen(),
-        ),
-        GoRoute(
-          path: 'edit/:id',
-          builder: (context, state) {
-            final id = state.pathParameters['id']!;
-            return ContactFormScreen(contactId: id);
-          },
+          routes: [
+            GoRoute(
+              path: 'edit',
+              builder: (context, state) {
+                final id = state.pathParameters['id']!;
+                return ContactFormScreen(contactId: id);
+              },
+            ),
+          ],
         ),
       ],
     ),

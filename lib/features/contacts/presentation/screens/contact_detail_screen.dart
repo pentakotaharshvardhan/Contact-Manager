@@ -177,7 +177,8 @@ class ContactDetailScreen extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: () => context.go('/edit/$contactId'),
+                        onPressed: () =>
+                            context.go('/contact/$contactId/edit'),
                         icon: const Icon(Icons.edit, color: Colors.white),
                         label: const Text('Edit'),
                         style: ElevatedButton.styleFrom(

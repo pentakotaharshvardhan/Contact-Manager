@@ -9,6 +9,7 @@ import 'package:contacts_manager/features/contacts/data/local/sync_queue_dao.dar
 import 'package:contacts_manager/features/contacts/data/local/tables.dart';
 import 'package:contacts_manager/features/contacts/data/mappers/contact_mapper.dart';
 import 'package:contacts_manager/features/contacts/data/remote/contacts_remote_data_source.dart';
+import 'package:contacts_manager/features/contacts/data/sync/queue_compactor.dart';
 import 'package:contacts_manager/features/contacts/data/sync/sync_engine.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact_draft.dart';
@@ -159,11 +160,13 @@ class ContactsRepositoryImpl implements ContactsRepository {
     await _contactsDao.upsertFromServer(rows);
   }
 
+  static const QueueCompactor _queueCompactor = QueueCompactor();
+
   @override
   Future<void> create(ContactDraft draft) async {
-    final uuid = const Uuid().v4();
+    final now = DateTime.now();
     final row = ContactRow(
-      id: uuid,
+      id: const Uuid().v4(),
       remoteId: null,
       firstName: draft.firstName,
       lastName: draft.lastName,
@@ -175,97 +178,83 @@ class ContactsRepositoryImpl implements ContactsRepository {
       bloodGroup: draft.bloodGroup,
       syncStatus: SyncStatus.pending,
       isDeleted: false,
-      updatedAt: DateTime.now(),
+      updatedAt: now,
     );
 
-    await _contactsDao.insertLocal(row);
-
-    final payloadMap = {
-      'firstName': row.firstName,
-      'lastName': row.lastName,
-      'email': row.email,
-      'phone': row.phone,
-      'image': row.avatarUrl,
-      'company': {'name': row.company},
-      'address': {'city': row.city},
-      'bloodGroup': row.bloodGroup,
-    };
-
-    await _syncQueueDao.enqueue(
-      SyncQueueCompanion.insert(
-        contactId: uuid,
+    await _contactsDao.transaction(() async {
+      await _contactsDao.insertLocal(row);
+      await _applyQueueMutation(
+        contactId: row.id,
         operation: SyncOperation.create,
-        payload: jsonEncode(payloadMap),
-        nextRetryAt: DateTime.now(),
-        status: QueueStatus.pending,
-      ),
-    );
+        payload: _payloadFor(row),
+        contactSynced: false,
+        nextRetryAt: now,
+      );
+    });
 
     await _syncEngine.triggerSync();
   }
 
   @override
   Future<void> update(Contact contact) async {
+    final now = DateTime.now();
     final row = contact.toRow().copyWith(
       syncStatus: contact.syncStatus == SyncStatus.synced
           ? SyncStatus.pending
           : contact.syncStatus,
-      updatedAt: DateTime.now(),
+      updatedAt: now,
     );
 
-    await _contactsDao.updateRow(row);
-
-    final payloadMap = {
-      'firstName': row.firstName,
-      'lastName': row.lastName,
-      'email': row.email,
-      'phone': row.phone,
-      'image': row.avatarUrl,
-      'company': {'name': row.company},
-      'address': {'city': row.city},
-      'bloodGroup': row.bloodGroup,
-    };
-
-    await _syncQueueDao.enqueue(
-      SyncQueueCompanion.insert(
+    await _contactsDao.transaction(() async {
+      await _contactsDao.updateRow(row);
+      await _applyQueueMutation(
         contactId: contact.id,
         operation: SyncOperation.update,
-        payload: jsonEncode(payloadMap),
-        nextRetryAt: DateTime.now(),
-        status: QueueStatus.pending,
-      ),
-    );
+        payload: _payloadFor(row),
+        contactSynced: row.remoteId != null,
+        nextRetryAt: now,
+      );
+    });
 
     await _syncEngine.triggerSync();
   }
 
   @override
   Future<void> delete(String id) async {
-    final existing = await _contactsDao.getById(id);
-    if (existing == null) return;
+    await _contactsDao.transaction(() async {
+      final existing = await _contactsDao.getById(id);
+      if (existing == null) return;
 
-    if (existing.remoteId == null) {
-      await _contactsDao.hardDelete(id);
-      await _syncQueueDao.removeAllForContact(id);
-    } else {
-      await _contactsDao.markDeleted(id, deleted: true);
-      await _contactsDao.updateRow(
-        existing.copyWith(
-          syncStatus: SyncStatus.pending,
-          isDeleted: true,
-          updatedAt: DateTime.now(),
-        ),
-      );
-      await _syncQueueDao.enqueue(
-        SyncQueueCompanion.insert(
+      final now = DateTime.now();
+      final isSynced = existing.remoteId != null;
+
+      if (!isSynced) {
+        await _applyQueueMutation(
+          contactId: id,
+          operation: SyncOperation.delete,
+          payload: '{}',
+          contactSynced: false,
+          nextRetryAt: now,
+        );
+        await _contactsDao.hardDelete(id);
+      } else {
+        await _contactsDao.markDeleted(id, deleted: true);
+        await _contactsDao.updateRow(
+          existing.copyWith(
+            syncStatus: SyncStatus.pending,
+            isDeleted: true,
+            updatedAt: now,
+          ),
+        );
+        await _applyQueueMutation(
           contactId: id,
           operation: SyncOperation.delete,
           payload: jsonEncode({'id': existing.remoteId}),
-          nextRetryAt: DateTime.now(),
-          status: QueueStatus.pending,
-        ),
-      );
-    }
+          contactSynced: true,
+          nextRetryAt: now,
+        );
+      }
+    });
 
     await _syncEngine.triggerSync();
   }
@@ -274,5 +263,71 @@ class ContactsRepositoryImpl implements ContactsRepository {
   Future<void> retryFailed() async {
     await _syncQueueDao.resetFailed(DateTime.now());
     await _syncEngine.triggerSync();
+  }
+
+  String _payloadFor(ContactRow row) {
+    return jsonEncode({
+      'firstName': row.firstName,
+      'lastName': row.lastName,
+      'email': row.email,
+      'phone': row.phone,
+      'image': row.avatarUrl,
+      'company': {'name': row.company},
+      'address': {'city': row.city},
+      'bloodGroup': row.bloodGroup,
+    });
+  }
+
+  Future<void> _applyQueueMutation({
+    required String contactId,
+    required SyncOperation operation,
+    required String payload,
+    required bool contactSynced,
+    required DateTime nextRetryAt,
+  }) async {
+    final items = await _syncQueueDao.forContact(contactId);
+    final existing = items
+        .map(
+          (row) => QueueEntry(
+            id: row.id,
+            operation: QueueOp.values.byName(row.operation.name),
+            payload: row.payload,
+          ),
+        )
+        .toList();
+
+    final compacted = _queueCompactor.compact(
+      existing: existing,
+      operation: QueueOp.values.byName(operation.name),
+      payload: payload,
+      contactSynced: contactSynced,
+    );
+
+    final keptIds =
+        compacted.where((entry) => entry.id != null).map((e) => e.id!).toSet();
+    for (final item in items) {
+      if (!keptIds.contains(item.id)) {
+        await _syncQueueDao.remove(item.id);
+      }
+    }
+
+    for (final entry in compacted) {
+      if (entry.id == null) {
+        await _syncQueueDao.enqueue(
+          SyncQueueCompanion.insert(
+            contactId: contactId,
+            operation: SyncOperation.values.byName(entry.operation.name),
+            payload: entry.payload,
+            nextRetryAt: nextRetryAt,
+            status: QueueStatus.pending,
+          ),
+        );
+      } else {
+        final original = existing.firstWhere((e) => e.id == entry.id);
+        if (original.payload != entry.payload) {
+          await _syncQueueDao.updatePayload(entry.id!, entry.payload);
+        }
+      }
+    }
   }
 }

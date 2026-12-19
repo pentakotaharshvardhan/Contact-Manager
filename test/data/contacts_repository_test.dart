@@ -1,14 +1,19 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:contacts_manager/core/network/connectivity_service.dart';
 import 'package:contacts_manager/features/contacts/data/local/app_database.dart';
+import 'package:contacts_manager/features/contacts/data/local/tables.dart';
+import 'package:contacts_manager/features/contacts/data/mappers/contact_mapper.dart';
 import 'package:contacts_manager/features/contacts/data/models/user_dto.dart';
 import 'package:contacts_manager/features/contacts/data/remote/contacts_remote_data_source.dart';
 import 'package:contacts_manager/features/contacts/data/repositories/contacts_repository_impl.dart';
 import 'package:contacts_manager/features/contacts/data/sync/sync_engine.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact_draft.dart';
+import 'package:contacts_manager/features/contacts/domain/entities/sync_status.dart';
 
 class MockRemoteDataSource extends Mock implements ContactsRemoteDataSource {}
 
@@ -149,5 +154,79 @@ void main() {
     await repository.searchRemote('   ');
 
     verifyNever(() => remoteDataSource.searchContacts(any()));
+  });
+
+  test('create then edit compacts into one create with latest data', () async {
+    await repository.create(
+      const ContactDraft(
+        firstName: 'Alice',
+        lastName: 'Smith',
+        email: 'alice@example.com',
+        phone: '123456789',
+      ),
+    );
+    final created = (await db.contactsDao.watchAll('').first).single;
+
+    await repository.update(
+      created.toEntity().copyWith(firstName: 'Alicia', city: 'Paris'),
+    );
+
+    final queue = await db.syncQueueDao.forContact(created.id);
+    expect(queue, hasLength(1));
+    expect(queue.single.operation, SyncOperation.create);
+    final payload = jsonDecode(queue.single.payload) as Map<String, dynamic>;
+    expect(payload['firstName'], 'Alicia');
+    expect((payload['address'] as Map<String, dynamic>)['city'], 'Paris');
+    final stored = await db.contactsDao.getById(created.id);
+    expect(stored!.firstName, 'Alicia');
+  });
+
+  test('create then delete leaves an empty queue and no row', () async {
+    await repository.create(
+      const ContactDraft(
+        firstName: 'Alice',
+        lastName: 'Smith',
+        email: 'alice@example.com',
+        phone: '123456789',
+      ),
+    );
+    final created = (await db.contactsDao.watchAll('').first).single;
+
+    await repository.delete(created.id);
+
+    expect(await db.contactsDao.getById(created.id), equals(null));
+    expect(await db.syncQueueDao.forContact(created.id), isEmpty);
+  });
+
+  test('update then delete compacts into one delete', () async {
+    final row = ContactRow(
+      id: 'r_42',
+      remoteId: 42,
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      email: 'grace@example.com',
+      phone: '5559876543',
+      avatarUrl: '',
+      company: 'Navy',
+      city: 'Arlington',
+      bloodGroup: '',
+      syncStatus: SyncStatus.synced,
+      isDeleted: false,
+      updatedAt: DateTime(2024, 1, 1),
+    );
+    await db.contactsDao.insertLocal(row);
+
+    await repository.update(
+      row.toEntity().copyWith(firstName: 'Admiral'),
+    );
+    await repository.delete(row.id);
+
+    final queue = await db.syncQueueDao.forContact(row.id);
+    expect(queue, hasLength(1));
+    expect(queue.single.operation, SyncOperation.delete);
+    final payload = jsonDecode(queue.single.payload) as Map<String, dynamic>;
+    expect(payload['id'], 42);
+    final stored = await db.contactsDao.getById(row.id);
+    expect(stored!.isDeleted, isTrue);
   });
 }
