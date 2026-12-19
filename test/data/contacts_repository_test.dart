@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:contacts_manager/core/network/connectivity_service.dart';
 import 'package:contacts_manager/features/contacts/data/local/app_database.dart';
+import 'package:contacts_manager/features/contacts/data/models/user_dto.dart';
 import 'package:contacts_manager/features/contacts/data/remote/contacts_remote_data_source.dart';
 import 'package:contacts_manager/features/contacts/data/repositories/contacts_repository_impl.dart';
 import 'package:contacts_manager/features/contacts/data/sync/sync_engine.dart';
@@ -64,4 +65,39 @@ void main() {
 
     verify(() => syncEngine.triggerSync()).called(1);
   });
+
+  test(
+    'fetchNextPage stores contacts and emits them from the local stream',
+    () async {
+      when(
+        () => connectivityService.hasConnection,
+      ).thenAnswer((_) async => true);
+      when(() => remoteDataSource.getContacts(limit: 20, skip: 0)).thenAnswer(
+        (_) async => const ContactsPage(
+          users: [
+            UserDto(
+              id: 42,
+              firstName: 'Ada',
+              lastName: 'Lovelace',
+              email: 'ada@example.com',
+              phone: '1234567890',
+              avatarUrl: '',
+              company: 'Analytical Engines',
+              city: 'London',
+              bloodGroup: '',
+            ),
+          ],
+          total: 1,
+        ),
+      );
+
+      final hasMore = await repository.fetchNextPage();
+      final contacts = await repository.watchContacts('').first;
+
+      expect(hasMore, isFalse);
+      expect(contacts, hasLength(1));
+      expect(contacts.single.fullName, 'Ada Lovelace');
+      expect(contacts.single.remoteId, 42);
+    },
+  );
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:contacts_manager/config/app_config.dart';
 import 'package:contacts_manager/core/network/connectivity_service.dart';
@@ -27,17 +28,17 @@ class ContactsRepositoryImpl implements ContactsRepository {
     required ContactsRemoteDataSource remoteDataSource,
     required ConnectivityService connectivityService,
     required SyncEngine syncEngine,
-  })  : _contactsDao = contactsDao,
-        _syncQueueDao = syncQueueDao,
-        _remoteDataSource = remoteDataSource,
-        _connectivityService = connectivityService,
-        _syncEngine = syncEngine;
+  }) : _contactsDao = contactsDao,
+       _syncQueueDao = syncQueueDao,
+       _remoteDataSource = remoteDataSource,
+       _connectivityService = connectivityService,
+       _syncEngine = syncEngine;
 
   @override
   Stream<List<Contact>> watchContacts(String query) {
-    return _contactsDao.watchAll(query).map(
-          (rows) => rows.map((row) => row.toEntity()).toList(),
-        );
+    return _contactsDao
+        .watchAll(query)
+        .map((rows) => rows.map((row) => row.toEntity()).toList());
   }
 
   @override
@@ -46,61 +47,83 @@ class ContactsRepositoryImpl implements ContactsRepository {
   }
 
   @override
-  Future<void> fetchNextPage() async {
-    if (!await _connectivityService.hasConnection) return;
+  Future<bool> fetchNextPage() async {
+    if (!await _connectivityService.hasConnection) return true;
 
     final serverCount = await _contactsDao.countServerRows();
-    final users = await _remoteDataSource.getContacts(
+    if (kDebugMode) {
+      debugPrint('Fetching contacts page (skip: $serverCount)');
+    }
+    final page = await _remoteDataSource.getContacts(
       limit: AppConfig.pageSize,
       skip: serverCount,
     );
+    if (kDebugMode) {
+      debugPrint(
+        'Fetched ${page.users.length} contacts (total: ${page.total})',
+      );
+      for (final user in page.users) {
+        debugPrint(
+          'Contact(id: ${user.id}, name: "${user.firstName} ${user.lastName}", '
+          'email: "${user.email}")',
+        );
+      }
+    }
 
-    final rows = users
-        .map((user) => ContactRow(
-              id: 'r_${user.id}',
-              remoteId: user.id,
-              firstName: user.firstName,
-              lastName: user.lastName,
-              email: user.email,
-              phone: user.phone,
-              avatarUrl: user.avatarUrl,
-              company: user.company,
-              city: user.city,
-              bloodGroup: user.bloodGroup,
-              syncStatus: SyncStatus.synced,
-              isDeleted: false,
-              updatedAt: DateTime.now(),
-            ))
+    final rows = page.users
+        .map(
+          (user) => ContactRow(
+            id: 'r_${user.id}',
+            remoteId: user.id,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            email: user.email,
+            phone: user.phone,
+            avatarUrl: user.avatarUrl,
+            company: user.company,
+            city: user.city,
+            bloodGroup: user.bloodGroup,
+            syncStatus: SyncStatus.synced,
+            isDeleted: false,
+            updatedAt: DateTime.now(),
+          ),
+        )
         .toList();
 
     await _contactsDao.upsertFromServer(rows);
+    if (kDebugMode) {
+      debugPrint('Saved ${rows.length} fetched contacts to SQLite');
+    }
+    return serverCount + AppConfig.pageSize < page.total;
   }
 
   @override
   Future<void> refresh() async {
     if (!await _connectivityService.hasConnection) return;
 
-    final users = await _remoteDataSource.getContacts(
+    final page = await _remoteDataSource.getContacts(
       limit: AppConfig.pageSize,
       skip: 0,
     );
 
-    final rows = users
-        .map((user) => ContactRow(
-              id: 'r_${user.id}',
-              remoteId: user.id,
-              firstName: user.firstName,
-              lastName: user.lastName,
-              email: user.email,
-              phone: user.phone,
-              avatarUrl: user.avatarUrl,
-              company: user.company,
-              city: user.city,
-              bloodGroup: user.bloodGroup,
-              syncStatus: SyncStatus.synced,
-              isDeleted: false,
-              updatedAt: DateTime.now(),
-            ))
+    final rows = page.users
+        .map(
+          (user) => ContactRow(
+            id: 'r_${user.id}',
+            remoteId: user.id,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            email: user.email,
+            phone: user.phone,
+            avatarUrl: user.avatarUrl,
+            company: user.company,
+            city: user.city,
+            bloodGroup: user.bloodGroup,
+            syncStatus: SyncStatus.synced,
+            isDeleted: false,
+            updatedAt: DateTime.now(),
+          ),
+        )
         .toList();
 
     await _contactsDao.upsertFromServer(rows);
@@ -114,21 +137,23 @@ class ContactsRepositoryImpl implements ContactsRepository {
     final users = await _remoteDataSource.searchContacts(query.trim());
 
     final rows = users
-        .map((user) => ContactRow(
-              id: 'r_${user.id}',
-              remoteId: user.id,
-              firstName: user.firstName,
-              lastName: user.lastName,
-              email: user.email,
-              phone: user.phone,
-              avatarUrl: user.avatarUrl,
-              company: user.company,
-              city: user.city,
-              bloodGroup: user.bloodGroup,
-              syncStatus: SyncStatus.synced,
-              isDeleted: false,
-              updatedAt: DateTime.now(),
-            ))
+        .map(
+          (user) => ContactRow(
+            id: 'r_${user.id}',
+            remoteId: user.id,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            email: user.email,
+            phone: user.phone,
+            avatarUrl: user.avatarUrl,
+            company: user.company,
+            city: user.city,
+            bloodGroup: user.bloodGroup,
+            syncStatus: SyncStatus.synced,
+            isDeleted: false,
+            updatedAt: DateTime.now(),
+          ),
+        )
         .toList();
 
     await _contactsDao.upsertFromServer(rows);
@@ -182,11 +207,11 @@ class ContactsRepositoryImpl implements ContactsRepository {
   @override
   Future<void> update(Contact contact) async {
     final row = contact.toRow().copyWith(
-          syncStatus: contact.syncStatus == SyncStatus.synced
-              ? SyncStatus.pending
-              : contact.syncStatus,
-          updatedAt: DateTime.now(),
-        );
+      syncStatus: contact.syncStatus == SyncStatus.synced
+          ? SyncStatus.pending
+          : contact.syncStatus,
+      updatedAt: DateTime.now(),
+    );
 
     await _contactsDao.updateRow(row);
 
@@ -226,9 +251,10 @@ class ContactsRepositoryImpl implements ContactsRepository {
       await _contactsDao.markDeleted(id, deleted: true);
       await _contactsDao.updateRow(
         existing.copyWith(
-            syncStatus: SyncStatus.pending,
-            isDeleted: true,
-            updatedAt: DateTime.now()),
+          syncStatus: SyncStatus.pending,
+          isDeleted: true,
+          updatedAt: DateTime.now(),
+        ),
       );
       await _syncQueueDao.enqueue(
         SyncQueueCompanion.insert(

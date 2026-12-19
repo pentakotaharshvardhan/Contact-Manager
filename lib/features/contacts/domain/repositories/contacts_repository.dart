@@ -6,7 +6,7 @@ abstract class ContactsRepository {
 
   Stream<Contact?> watchById(String id);
 
-  Future<void> fetchNextPage();
+  Future<bool> fetchNextPage();
 
   Future<void> refresh();
 

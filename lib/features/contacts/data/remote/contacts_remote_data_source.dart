@@ -1,32 +1,43 @@
 import 'package:contacts_manager/core/network/http_helper.dart';
 import 'package:contacts_manager/features/contacts/data/models/user_dto.dart';
 
+class ContactsPage {
+  final List<UserDto> users;
+  final int total;
+
+  const ContactsPage({required this.users, required this.total});
+}
+
 class ContactsRemoteDataSource {
   final HttpHelper _httpHelper;
 
   ContactsRemoteDataSource({required HttpHelper httpHelper})
-      : _httpHelper = httpHelper;
+    : _httpHelper = httpHelper;
 
-  Future<List<UserDto>> getContacts({int limit = 20, int skip = 0}) async {
-    final dynamic response = await _httpHelper.get('/users', queryParameters: {
-      'limit': limit,
-      'skip': skip,
-    });
+  Future<ContactsPage> getContacts({int limit = 20, int skip = 0}) async {
+    final dynamic response = await _httpHelper.get(
+      '/users',
+      queryParameters: {'limit': limit, 'skip': skip},
+    );
     if (response is Map<String, dynamic>) {
       final usersList = response['users'];
       if (usersList is List) {
-        return usersList
-            .map((item) => UserDto.fromJson(item as Map<String, dynamic>))
-            .toList();
+        return ContactsPage(
+          users: usersList
+              .map((item) => UserDto.fromJson(item as Map<String, dynamic>))
+              .toList(),
+          total: response['total'] as int? ?? usersList.length,
+        );
       }
     }
-    return [];
+    return const ContactsPage(users: [], total: 0);
   }
 
   Future<List<UserDto>> searchContacts(String query) async {
-    final dynamic response = await _httpHelper.get('/users/search', queryParameters: {
-      'q': query,
-    });
+    final dynamic response = await _httpHelper.get(
+      '/users/search',
+      queryParameters: {'q': query},
+    );
     if (response is Map<String, dynamic>) {
       final usersList = response['users'];
       if (usersList is List) {
@@ -47,7 +58,10 @@ class ContactsRemoteDataSource {
   }
 
   Future<UserDto> updateContact(int remoteId, Map<String, dynamic> data) async {
-    final dynamic response = await _httpHelper.put('/users/$remoteId', body: data);
+    final dynamic response = await _httpHelper.put(
+      '/users/$remoteId',
+      body: data,
+    );
     if (response is Map<String, dynamic>) {
       return UserDto.fromJson(response);
     }
