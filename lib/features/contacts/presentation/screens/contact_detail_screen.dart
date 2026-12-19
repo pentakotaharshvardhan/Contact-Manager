@@ -141,14 +141,12 @@ class ContactDetailScreen extends ConsumerWidget {
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       children: [
-                        Expanded(
-                          child: DetailRow(
-                              icon: Icons.email,
-                              label: 'Email',
-                              value: contact.email.isNotEmpty
-                                  ? contact.email
-                                  : 'N/A'),
-                        ),
+                        DetailRow(
+                            icon: Icons.email,
+                            label: 'Email',
+                            value: contact.email.isNotEmpty
+                                ? contact.email
+                                : 'N/A'),
                         const Divider(),
                         DetailRow(
                             icon: Icons.phone,
@@ -157,14 +155,12 @@ class ContactDetailScreen extends ConsumerWidget {
                                 ? contact.phone
                                 : 'N/A'),
                         const Divider(),
-                        Expanded(
-                          child: DetailRow(
-                              icon: Icons.business,
-                              label: 'Company',
-                              value: contact.company.isNotEmpty
-                                  ? contact.company
-                                  : 'N/A'),
-                        ),
+                        DetailRow(
+                            icon: Icons.business,
+                            label: 'Company',
+                            value: contact.company.isNotEmpty
+                                ? contact.company
+                                : 'N/A'),
                         const Divider(),
                         DetailRow(
                             icon: Icons.location_city,

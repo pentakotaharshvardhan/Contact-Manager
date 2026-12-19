@@ -11,16 +11,25 @@ class ContactsDao extends DatabaseAccessor<AppDatabase>
   ContactsDao(super.db);
 
   Stream<List<ContactRow>> watchAll(String query) {
-    final trimmed = query.trim();
+    final tokens = query
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty)
+        .toList();
     final stream = select(contacts)
       ..where((t) {
-        final notDeleted = t.isDeleted.equals(false);
-        if (trimmed.isEmpty) return notDeleted;
-        final pattern = '%$trimmed%';
-        return notDeleted &
-            (t.firstName.like(pattern) |
-                t.lastName.like(pattern) |
-                t.email.like(pattern));
+        Expression<bool> predicate = t.isDeleted.equals(false);
+        for (final token in tokens) {
+          final pattern = '%$token%';
+          final match = t.firstName.like(pattern) |
+              t.lastName.like(pattern) |
+              t.email.like(pattern) |
+              t.phone.like(pattern) |
+              t.company.like(pattern) |
+              t.city.like(pattern);
+          predicate = predicate & match;
+        }
+        return predicate;
       })
       ..orderBy([
         (t) => OrderingTerm.asc(t.firstName),

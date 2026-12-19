@@ -247,15 +247,24 @@ class _ContactsListScreenState extends ConsumerState<ContactsListScreen> {
   }
 
   void _onSearchChanged(String query) {
+    final trimmed = query.trim();
     setState(() {}); // Instant update for clear icon
     _debounceTimer?.cancel();
     _debounceTimer = Timer(
       const Duration(milliseconds: AppConfig.searchDebounceMs),
       () {
-        ref.read(searchQueryProvider.notifier).updateQuery(query);
-        ref.read(contactsRepositoryProvider).searchRemote(query);
+        ref.read(searchQueryProvider.notifier).updateQuery(trimmed);
+        _runRemoteSearch(trimmed);
       },
     );
+  }
+
+  Future<void> _runRemoteSearch(String query) async {
+    try {
+      await ref.read(contactsRepositoryProvider).searchRemote(query);
+    } catch (_) {
+      // Remote search is best-effort; local results stay visible.
+    }
   }
 
   @override
@@ -308,7 +317,7 @@ class _ContactsListScreenState extends ConsumerState<ContactsListScreen> {
               controller: _searchController,
               onChanged: _onSearchChanged,
               decoration: InputDecoration(
-                hintText: 'Search contacts...',
+                hintText: 'Search contact...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(

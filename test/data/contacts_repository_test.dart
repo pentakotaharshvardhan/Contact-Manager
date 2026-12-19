@@ -24,6 +24,7 @@ void main() {
   late ContactsRepositoryImpl repository;
 
   setUp(() {
+    registerFallbackValue('');
     db = AppDatabase(
       DatabaseConnection(
         NativeDatabase.memory(),
@@ -100,4 +101,53 @@ void main() {
       expect(contacts.single.remoteId, 42);
     },
   );
+
+  test('searchRemote does nothing when offline', () async {
+    when(
+      () => connectivityService.hasConnection,
+    ).thenAnswer((_) async => false);
+
+    await repository.searchRemote('ada');
+
+    verifyNever(() => remoteDataSource.searchContacts(any()));
+    expect(await db.contactsDao.watchAll('').first, isEmpty);
+  });
+
+  test('searchRemote upserts matching users when online', () async {
+    when(
+      () => connectivityService.hasConnection,
+    ).thenAnswer((_) async => true);
+    when(() => remoteDataSource.searchContacts('ada')).thenAnswer(
+      (_) async => const [
+        UserDto(
+          id: 7,
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          email: 'ada@example.com',
+          phone: '1234567890',
+          avatarUrl: '',
+          company: 'Analytical Engines',
+          city: 'London',
+          bloodGroup: '',
+        ),
+      ],
+    );
+
+    await repository.searchRemote('ada');
+
+    final contacts = await repository.watchContacts('ada').first;
+    expect(contacts, hasLength(1));
+    expect(contacts.single.remoteId, 7);
+    expect(contacts.single.fullName, 'Ada Lovelace');
+  });
+
+  test('searchRemote ignores an empty query', () async {
+    when(
+      () => connectivityService.hasConnection,
+    ).thenAnswer((_) async => true);
+
+    await repository.searchRemote('   ');
+
+    verifyNever(() => remoteDataSource.searchContacts(any()));
+  });
 }
